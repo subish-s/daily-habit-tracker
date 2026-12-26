@@ -177,7 +177,6 @@ npm run promote-super-admin -- --email admin@example.com
 | `npm run promote-super-admin` | Promote an existing admin to `super_admin` |
 | `npm run reset-admin-password` | Reset an admin password using `ADMIN_SETUP_TOKEN` |
 | `npm run clear-admin` | Clear admin accounts (requires `ADMIN_SETUP_TOKEN`) |
-| `npm run deploy` | Build and deploy pages via Wrangler |
 
 ---
 
