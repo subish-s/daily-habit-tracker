@@ -321,8 +321,9 @@ export default function AdminLoginPage() {
                     />
                     <button
                       type="button"
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
                       onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-4 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600 transition-colors"
+                      className="absolute right-1 top-1/2 -translate-y-1/2 flex min-h-11 min-w-11 items-center justify-center rounded-lg text-gray-400 hover:text-gray-600 transition-colors"
                     >
                       {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
                     </button>
@@ -336,7 +337,7 @@ export default function AdminLoginPage() {
                   <button
                     type="button"
                     onClick={() => router.push('/admin/password')}
-                    className="text-sm text-red-600 hover:text-red-700 font-medium transition-colors"
+                    className="inline-flex min-h-11 items-center px-2 text-sm text-red-600 hover:text-red-700 font-medium transition-colors"
                   >
                     Update password
                   </button>
@@ -372,16 +373,17 @@ export default function AdminLoginPage() {
         </div>
 
         {/* Back to Home / Logout */}
-        <div className="text-center mt-6 space-y-2">
-          <a href="/" className="block text-gray-600 hover:text-gray-900 text-sm transition-colors">
+        <div className="text-center mt-6 flex flex-col items-center gap-1">
+          <a href="/" className="inline-flex min-h-11 items-center px-3 text-gray-600 hover:text-gray-900 text-sm transition-colors">
             ← Back to App
           </a>
           <button
+            type="button"
             onClick={async () => {
               await fetch('/api/admin/logout', { method: 'POST', credentials: 'include' });
               window.location.reload();
             }}
-            className="text-gray-500 hover:text-gray-700 text-xs transition-colors"
+            className="inline-flex min-h-11 items-center px-3 text-gray-500 hover:text-gray-700 text-xs transition-colors"
           >
             Clear Session & Start Fresh
           </button>

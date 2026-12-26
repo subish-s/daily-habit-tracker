@@ -63,7 +63,7 @@ export function ResponsiveDrawer({
   };
 
   const drawerClasses = cn(
-    'fixed top-0 h-screen bg-slate-900 text-white shadow-2xl z-50 transition-transform duration-300 ease-in-out',
+    'fixed top-0 h-screen h-dvh bg-slate-900 text-white shadow-2xl z-50 transition-transform duration-300 ease-in-out',
     sizeClasses[size],
     positionClasses[position],
     isOpen ? 'translate-x-0' : position === 'left' ? '-translate-x-full' : 'translate-x-full',
