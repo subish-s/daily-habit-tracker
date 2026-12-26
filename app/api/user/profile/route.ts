@@ -52,22 +52,35 @@ export async function PUT(req: NextRequest) {
     }
 
     if (data.timeZone !== undefined) {
-      if (typeof data.timeZone !== 'string') {
-        return NextResponse.json({ error: 'Invalid timeZone' }, { status: 400 });
+      if (typeof data.timeZone !== 'string' || !data.timeZone.trim()) {
+        return NextResponse.json({ error: 'Invalid timezone' }, { status: 400 });
       }
-      update.timeZone = data.timeZone.trim();
+      const tz = data.timeZone.trim();
+      try {
+        new Intl.DateTimeFormat('en-US', { timeZone: tz });
+      } catch {
+        return NextResponse.json({ error: `Invalid IANA timezone: "${tz}"` }, { status: 400 });
+      }
+      update.timeZone = tz;
     }
 
     for (const field of ['age', 'height', 'weight', 'gender', 'activityLevel', 'healthGoal'] as const) {
       if (data[field] !== undefined) update[field] = data[field];
     }
-    const numericRanges = { age: [13, 120], height: [80, 250], weight: [25, 400] } as const;
+    const numericRanges = {
+      age: [13, 120, 'years'],
+      height: [80, 250, 'cm'],
+      weight: [25, 400, 'kg'],
+    } as const;
     for (const field of Object.keys(numericRanges) as Array<keyof typeof numericRanges>) {
       if (update[field] === null || update[field] === '') { delete update[field]; continue; }
       const value = update[field];
-      const [min, max] = numericRanges[field];
+      const [min, max, unit] = numericRanges[field];
       if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) {
-        return NextResponse.json({ error: `Invalid ${field}` }, { status: 400 });
+        return NextResponse.json(
+          { error: `${field.charAt(0).toUpperCase() + field.slice(1)} must be between ${min} and ${max} ${unit}` },
+          { status: 400 }
+        );
       }
     }
     const enums = {
@@ -110,9 +123,11 @@ export async function PUT(req: NextRequest) {
     const user = await User.findById(new mongoose.Types.ObjectId(userId));
     if (!user) return NextResponse.json({ error: 'User not found' }, { status: 404 });
 
+    const previousWeight = typeof user.weight === 'number' ? user.weight : undefined;
     Object.assign(user, update);
 
-    if (update.weight !== undefined) {
+    // Only log a new weight entry when the weight value actually changed
+    if (update.weight !== undefined && Number(update.weight) !== previousWeight) {
       user.lastWeightUpdate = new Date();
       if (!Array.isArray(user.weightHistory)) {
         user.weightHistory = [];
