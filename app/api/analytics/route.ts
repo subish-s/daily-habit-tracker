@@ -4,7 +4,7 @@ import DailyLog from '@/lib/models/DailyLog';
 import Habit from '@/lib/models/Habit';
 import User from '@/lib/models/User';
 import { requireAuth } from '@/lib/middleware';
-import { getDaysAgo, getToday, isHabitScheduled } from '@/lib/utils';
+import { getToday, isHabitScheduled } from '@/lib/utils';
 import mongoose from 'mongoose';
 
 // Generate continuous array of YYYY-MM-DD dates between start and end (inclusive)
@@ -26,11 +26,35 @@ function shiftDateStr(dateStr: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+function todayInTimeZone(timeZone: string): string {
+  try {
+    const parts = new Intl.DateTimeFormat('en', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(new Date());
+    const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+    return `${map.year}-${map.month}-${map.day}`;
+  } catch {
+    return getToday();
+  }
+}
+
 export async function GET(request: NextRequest) {
   try {
     await connectDB();
     const userId = requireAuth(request);
     const { searchParams } = new URL(request.url);
+    const userIdObj = new mongoose.Types.ObjectId(userId);
+
+    // Fetch user first (reused below for weightStats) to honor user's IANA timezone
+    const userDoc = await User.findById(userIdObj)
+      .select('timeZone weight lastWeightUpdate weightHistory healthGoal')
+      .lean();
+    const typedUserDoc = userDoc as any;
+    const userTimeZone = typeof typedUserDoc?.timeZone === 'string' && typedUserDoc.timeZone ? typedUserDoc.timeZone : 'UTC';
+    const userToday = todayInTimeZone(userTimeZone);
 
     const period = searchParams.get('period'); // weekly, monthly, yearly, custom
     const daysParam = searchParams.get('days');
@@ -39,7 +63,7 @@ export async function GET(request: NextRequest) {
     const includeHidden = searchParams.get('includeHidden') === 'true';
 
     let startDate: string;
-    let endDate: string = customEnd && /^\d{4}-\d{2}-\d{2}$/.test(customEnd) ? customEnd : getToday();
+    let endDate: string = customEnd && /^\d{4}-\d{2}-\d{2}$/.test(customEnd) ? customEnd : userToday;
 
     if (customStart && /^\d{4}-\d{2}-\d{2}$/.test(customStart)) {
       startDate = customStart;
@@ -47,18 +71,17 @@ export async function GET(request: NextRequest) {
         startDate = endDate;
       }
     } else if (period === 'weekly') {
-      startDate = getDaysAgo(7);
+      startDate = shiftDateStr(endDate, -7);
     } else if (period === 'monthly') {
-      startDate = getDaysAgo(30);
+      startDate = shiftDateStr(endDate, -30);
     } else if (period === 'yearly') {
-      startDate = getDaysAgo(365);
+      startDate = shiftDateStr(endDate, -365);
     } else if (daysParam && !isNaN(parseInt(daysParam))) {
-      startDate = getDaysAgo(parseInt(daysParam));
+      const safeDays = Math.min(365, Math.max(1, parseInt(daysParam, 10)));
+      startDate = shiftDateStr(endDate, -safeDays);
     } else {
-      startDate = getDaysAgo(30);
+      startDate = shiftDateStr(endDate, -30);
     }
-
-    const userIdObj = new mongoose.Types.ObjectId(userId);
 
     // 1. Fetch user habits
     const habitQuery: any = { userId: userIdObj, active: { $ne: false } };
@@ -282,17 +305,9 @@ export async function GET(request: NextRequest) {
       streakMap.set(habitId, { current, longest: Math.max(longest, current), lastDate });
     }
 
-    // 6. Heatmap Data (Last 365 days)
-    const heatmapStart = new Date();
-    heatmapStart.setDate(heatmapStart.getDate() - 365);
-    const heatmapLogs = await DailyLog.find({
-      userId: userIdObj,
-      date: { $gte: heatmapStart.toISOString().split('T')[0] },
-      completed: true,
-    }).lean();
-
+    // 6. Heatmap Data (Last 365 days — reuses streakLogs, eliminating a duplicate 365-day DB scan)
     const heatmap: Record<string, number> = {};
-    (heatmapLogs as any[]).forEach((log) => {
+    (streakLogs as any[]).forEach((log) => {
       const d = log.date;
       heatmap[d] = (heatmap[d] || 0) + 1;
     });
@@ -327,18 +342,14 @@ export async function GET(request: NextRequest) {
       };
     });
 
-    // 8. Trend: Week-over-week
-    const recent7 = formattedCompletionStats.slice(-7);
-    const prev7 = formattedCompletionStats.slice(-14, -7);
-    const r7 = recent7.reduce((a, s) => a + (s.total > 0 ? s.completed / s.total : 0), 0) / Math.max(recent7.length, 1);
-    const p7 = prev7.reduce((a, s) => a + (s.total > 0 ? s.completed / s.total : 0), 0) / Math.max(prev7.length, 1);
+    // 8. Trend: Week-over-week (average only scheduled days so rest days don't skew rates)
+    const recent7 = formattedCompletionStats.slice(-7).filter((s) => s.total > 0);
+    const prev7 = formattedCompletionStats.slice(-14, -7).filter((s) => s.total > 0);
+    const r7 = recent7.length > 0 ? recent7.reduce((a, s) => a + s.completed / s.total, 0) / recent7.length : 0;
+    const p7 = prev7.length > 0 ? prev7.reduce((a, s) => a + s.completed / s.total, 0) / prev7.length : 0;
     const trendPct = p7 > 0 ? Math.round(((r7 - p7) / p7) * 100) : 0;
 
-    // 9. Weight Analytics
-    const userDoc = await User.findById(userIdObj)
-      .select('weight lastWeightUpdate weightHistory healthGoal')
-      .lean();
-    const typedUserDoc = userDoc as any;
+    // 9. Weight Analytics (reuses userDoc fetched above)
     const rawHistory = (typedUserDoc?.weightHistory || []).sort((a: any, b: any) => 
       a.date.localeCompare(b.date)
     );
@@ -347,7 +358,7 @@ export async function GET(request: NextRequest) {
     if (!typedUserDoc?.weightHistory && typeof typedUserDoc?.weight === 'number' && typedUserDoc.weight > 0) {
       const initDate = typedUserDoc.lastWeightUpdate 
         ? new Date(typedUserDoc.lastWeightUpdate).toISOString().split('T')[0]
-        : getToday();
+        : userToday;
       weightHistory = [{ weight: typedUserDoc.weight, date: initDate, note: 'Initial calibration' }];
     }
 
@@ -384,8 +395,7 @@ export async function GET(request: NextRequest) {
       habitNameById.set(h._id.toString(), h.name || 'Workout');
     }
 
-    const todayStr = getToday();
-    const todayMs = new Date(`${todayStr}T12:00:00Z`).getTime();
+    const todayMs = new Date(`${userToday}T12:00:00Z`).getTime();
     const intensityScoreMap: Record<'low' | 'medium' | 'high', number> = { low: 1, medium: 2, high: 3 };
     let totalSessions = 0;
     let totalVolumeKg = 0;
