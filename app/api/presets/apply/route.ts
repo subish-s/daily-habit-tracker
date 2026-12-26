@@ -5,15 +5,20 @@ import Preset from '@/lib/models/Preset';
 import Habit from '@/lib/models/Habit';
 import { requireAuth } from '@/lib/middleware';
 import { getPhaseHabitsForDb } from '@/lib/periodization';
+import { getRequestId, logger } from '@/lib/logger';
 
 export async function POST(request: NextRequest) {
+  const requestId = getRequestId(request);
+  const startedAt = Date.now();
   try {
     await connectDB();
 
     const body = await request.json();
     const { presetName, phase = 1, week = 1, isDeload = false, updateExisting = true } = body;
+    const safePhase = Math.min(4, Math.max(1, Number(phase) || 1));
+    const safeWeek = Math.min(52, Math.max(1, Number(week) || 1));
 
-    if (!presetName) {
+    if (!presetName || typeof presetName !== 'string') {
       return NextResponse.json({ error: 'Preset name is required' }, { status: 400 });
     }
 
@@ -39,7 +44,7 @@ export async function POST(request: NextRequest) {
 
     // Get habit definitions: dynamically customized for phase & deload if PPL, or default preset structure
     const habitDefinitions = isPplProtocol
-      ? getPhaseHabitsForDb(Number(phase) || 1, Boolean(isDeload), Number(week) || 1)
+      ? getPhaseHabitsForDb(safePhase, Boolean(isDeload), safeWeek)
       : (preset.structure?.habits || []);
 
     if (isPplProtocol && updateExisting) {
@@ -92,13 +97,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({
         success: true,
         message: updatedCount > 0
-          ? `Synced 7-day protocol to Phase ${phase} (Week ${week}${isDeload ? ' - Deload' : ''})! Updated ${updatedCount} habits.`
-          : `Activated 1-Year Protocol! Added ${createdCount} habits for Phase ${phase}.`,
+          ? `Synced 7-day protocol to Phase ${safePhase} (Week ${safeWeek}${isDeload ? ' - Deload' : ''})! Updated ${updatedCount} habits.`
+          : `Activated 1-Year Protocol! Added ${createdCount} habits for Phase ${safePhase}.`,
         habitsUpdated: updatedCount,
         habitsCreated: createdCount,
-        phase,
-        week,
-        isDeload,
+        phase: safePhase,
+        week: safeWeek,
+        isDeload: Boolean(isDeload),
       });
     }
 
@@ -127,16 +132,32 @@ export async function POST(request: NextRequest) {
 
     const createdHabits = await Promise.all(habitPromises);
 
+    logger.info('Preset protocol applied', {
+      service: 'presets-apply',
+      operation: 'POST',
+      requestId,
+      durationMs: Date.now() - startedAt,
+      habitsCreated: createdHabits.length,
+    });
+
     return NextResponse.json({
       success: true,
       message: `Protocol "${preset.name}" activated. ${createdHabits.length} habits added to your stack.`,
       habitsCreated: createdHabits.length
     });
-  } catch (error: any) {
-    console.error('Apply preset error:', error);
-    return NextResponse.json(
-      { error: error.message || 'Failed to apply preset' },
-      { status: error.message === 'Unauthorized' ? 401 : 500 }
-    );
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Unknown error';
+    if (message === 'Unauthorized') {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    logger.error('Apply preset error', {
+      service: 'presets-apply',
+      operation: 'POST',
+      requestId,
+      durationMs: Date.now() - startedAt,
+      errorCategory: 'database',
+      error,
+    });
+    return NextResponse.json({ error: 'Failed to apply preset' }, { status: 500 });
   }
 }
