@@ -361,27 +361,34 @@ export default function DashboardPage() {
     const existingLog = logs.find(
       log => log.habitId === habitId &&
         log.date === selectedDate &&
-        (habit.type === 'single-step' ? (log.stepIndex === null || log.stepIndex === undefined) : log.stepIndex === stepIndex)
+        (stepIndex !== undefined
+          ? log.stepIndex === stepIndex
+          : (log.stepIndex === null || log.stepIndex === undefined))
     );
 
-    const completed = !existingLog?.completed;
+    // Explicit detail/workout saves should upsert as completed=true instead of toggling the log off
+    const isExplicitSave =
+      activityNote !== undefined || subActivities !== undefined || workoutData !== undefined;
+    const completed = isExplicitSave ? true : !existingLog?.completed;
     const previousLogs = [...logs];
 
-    // Optimistic Update
+    // Optimistic Update (replace matching log to prevent duplicates)
     if (completed) {
       const newLog: DailyLog = {
-        id: `temp-${Date.now()}`,
-        userId: 'temp',
+        id: existingLog?.id || `temp-${Date.now()}`,
+        userId: existingLog?.userId || 'temp',
         habitId,
         date: selectedDate,
         stepIndex,
         completed: true,
-
-        activityNote,
-        subActivities: subActivities || [],
-        workoutData,
+        activityNote: activityNote !== undefined ? activityNote : existingLog?.activityNote,
+        subActivities: subActivities !== undefined ? subActivities : (existingLog?.subActivities || []),
+        workoutData: workoutData !== undefined ? workoutData : existingLog?.workoutData,
       };
-      setLogs(prev => [...prev, newLog]);
+      setLogs(prev => [
+        ...prev.filter(l => l !== existingLog),
+        newLog,
+      ]);
     } else {
       setLogs(prev => prev.filter(l => l !== existingLog));
     }

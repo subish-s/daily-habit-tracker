@@ -119,6 +119,26 @@ export function maskUsername(username: string | null | undefined): string {
   return `${username[0]}***${username[username.length - 1]}`;
 }
 
+export function maskIpAddress(ip: string | null | undefined): string {
+  if (!ip || ip === 'unknown') return 'unknown';
+  const trimmed = ip.trim();
+  if (trimmed.includes('.')) {
+    const parts = trimmed.split('.');
+    if (parts.length === 4) {
+      return `${parts[0]}.${parts[1]}.*.*`;
+    }
+  }
+  if (trimmed.includes(':')) {
+    const parts = trimmed.split(':');
+    return `${parts.slice(0, 2).join(':')}:****`;
+  }
+  return '***';
+}
+
+export function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 export function sanitizeUserForAdminApi(user: {
   _id?: unknown;
   email?: string;

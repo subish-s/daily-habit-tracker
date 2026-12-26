@@ -7,14 +7,13 @@ import MessageLog from '@/lib/models/MessageLog';
 import AuditLog from '@/lib/models/AuditLog';
 import AdminSession from '@/lib/models/AdminSession';
 import { requireAdmin } from '@/lib/admin-middleware';
+import { maskEmail, maskIpAddress } from '@/lib/pii';
 import mongoose from 'mongoose';
 
 export async function GET(request: NextRequest) {
   try {
     await connectDB();
     requireAdmin(request);
-    
-    const userIdObj = new mongoose.Types.ObjectId();
     
     // Get total users
     const totalUsers = await User.countDocuments();
@@ -116,7 +115,7 @@ export async function GET(request: NextRequest) {
     });
     
     // User status counts
-    const activeUsers = await User.countDocuments({ isActive: true });
+    const activeUsers = await User.countDocuments({ isActive: { $ne: false } });
     const inactiveUsers = await User.countDocuments({ isActive: false });
     
     // Users with WhatsApp enabled
@@ -150,11 +149,23 @@ export async function GET(request: NextRequest) {
 
     const apiErrorRate = totalLogs24h > 0 ? Math.round((failedLogs24h / totalLogs24h) * 1000) / 10 : 0;
 
-    // Audit Logs
-    const auditLogs = await AuditLog.find({})
+    // Audit Logs (sanitized & masked for API exposure)
+    const rawAuditLogs = await AuditLog.find({})
+      .select('action category createdAt details success ipAddress metadata')
       .sort({ createdAt: -1 })
       .limit(10)
       .lean();
+
+    const auditLogs = (rawAuditLogs as Array<Record<string, any>>).map((entry) => ({
+      action: entry.action,
+      category: entry.category,
+      createdAt: entry.createdAt,
+      details: typeof entry.details === 'string'
+        ? entry.details.replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, (m) => maskEmail(m))
+        : undefined,
+      success: entry.success !== false,
+      ipAddress: maskIpAddress(entry.ipAddress),
+    }));
 
     return NextResponse.json({
       totalUsers,
@@ -192,15 +203,17 @@ export async function GET(request: NextRequest) {
       messagesRespondedToday,
       auditLogs,
     });
-  } catch (error: any) {
-    if (error.message === 'Unauthorized') {
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Unknown error';
+    if (message === 'Unauthorized') {
       return NextResponse.json(
         { error: 'Unauthorized' },
         { status: 401 }
       );
     }
+    console.error('Admin stats error:', error);
     return NextResponse.json(
-      { error: error.message || 'Failed to fetch stats' },
+      { error: 'Failed to fetch stats' },
       { status: 500 }
     );
   }

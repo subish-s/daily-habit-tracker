@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import crypto from 'crypto';
 import connectDB from '@/lib/mongodb';
 import Admin from '@/lib/models/Admin';
 import { generateAdminToken, generateAdminRefreshToken, verify2FACode } from '@/lib/admin-auth';
@@ -6,6 +7,7 @@ import { verifyPasswordConstantTime } from '@/lib/password-policy';
 import { adminLoginSchema } from '@/lib/validations/admin';
 import { adminAccountExists } from '@/lib/admin-bootstrap';
 import { writeAuditLogFromRequest, getClientIp } from '@/lib/audit-log';
+import { maskEmail } from '@/lib/pii';
 import { AUDIT_ACTIONS, AUDIT_CATEGORY } from '@/lib/audit-log-constants';
 import { apiError } from '@/lib/api-response';
 import { adminRateLimiter } from '@/lib/admin-middleware';
@@ -42,6 +44,7 @@ export async function POST(request: NextRequest) {
 
     const { email: rawEmail, password, twoFactorCode } = parseResult.data;
     const email = rawEmail.toLowerCase().trim();
+    const maskedEmail = maskEmail(email);
     const clientIP = getClientIp(request);
 
     await connectDB();
@@ -69,7 +72,7 @@ export async function POST(request: NextRequest) {
         action: AUDIT_ACTIONS.LOGIN_FAILED,
         category: AUDIT_CATEGORY.ADMIN_AUTH,
         details: 'Failed login attempt — account not found or inactive',
-        metadata: { email, reason: 'Invalid credentials' },
+        metadata: { email: maskedEmail, reason: 'Invalid credentials' },
         success: false,
         errorMessage: 'Invalid credentials',
       });
@@ -87,7 +90,7 @@ export async function POST(request: NextRequest) {
         action: AUDIT_ACTIONS.LOGIN_BLOCKED,
         category: AUDIT_CATEGORY.ADMIN_AUTH,
         details: 'Login blocked — account locked',
-        metadata: { email, lockTimeRemaining: lockTime },
+        metadata: { email: maskedEmail, lockTimeRemaining: lockTime },
         success: false,
       });
 
@@ -106,7 +109,7 @@ export async function POST(request: NextRequest) {
         action: AUDIT_ACTIONS.LOGIN_BLOCKED_IP,
         category: AUDIT_CATEGORY.ADMIN_AUTH,
         details: `Login blocked — IP not allowed: ${clientIP}`,
-        metadata: { email, allowedIPs: admin.allowedIPs },
+        metadata: { email: maskedEmail, allowedIPs: admin.allowedIPs },
         success: false,
         errorMessage: 'IP address not allowed',
       });
@@ -129,7 +132,7 @@ export async function POST(request: NextRequest) {
         action: AUDIT_ACTIONS.LOGIN_FAILED,
         category: AUDIT_CATEGORY.ADMIN_AUTH,
         details: 'Failed login attempt — invalid credentials',
-        metadata: { email, attempts: admin.loginAttempts },
+        metadata: { email: maskedEmail, attempts: admin.loginAttempts },
         success: false,
         errorMessage: 'Invalid credentials',
       });
@@ -154,13 +157,23 @@ export async function POST(request: NextRequest) {
         Boolean(admin.twoFactorSecret) &&
         verify2FACode(admin.twoFactorSecret || '', twoFactorCode);
 
-      // Check backup codes if regular TOTP fails
+      // Check single-use backup codes (SHA-256 hashed at rest; legacy plaintext supported)
       let usedBackupCode = false;
       if (!is2FAValid && admin.twoFactorBackupCodes && admin.twoFactorBackupCodes.length > 0) {
-        const backupIndex = admin.twoFactorBackupCodes.indexOf(twoFactorCode);
+        const normalizedCode = twoFactorCode.trim().toUpperCase();
+        const hashedCode = crypto.createHash('sha256').update(normalizedCode).digest('hex');
+        const hashedBuf = Buffer.from(hashedCode, 'utf8');
+        const backupIndex = admin.twoFactorBackupCodes.findIndex((stored) => {
+          const candidate = String(stored || '');
+          if (candidate.length === 64 && /^[a-f0-9]+$/i.test(candidate)) {
+            return crypto.timingSafeEqual(Buffer.from(candidate.toLowerCase(), 'utf8'), hashedBuf);
+          }
+          const legacyA = Buffer.from(candidate.toUpperCase(), 'utf8');
+          const legacyB = Buffer.from(normalizedCode, 'utf8');
+          return legacyA.length === legacyB.length && crypto.timingSafeEqual(legacyA, legacyB);
+        });
         if (backupIndex !== -1) {
           usedBackupCode = true;
-          // Consume the single-use backup code
           admin.twoFactorBackupCodes.splice(backupIndex, 1);
           await admin.save();
         }
@@ -180,7 +193,7 @@ export async function POST(request: NextRequest) {
           action: AUDIT_ACTIONS.LOGIN_FAILED_2FA,
           category: AUDIT_CATEGORY.ADMIN_AUTH,
           details: 'Failed login attempt — invalid 2FA code',
-          metadata: { email },
+          metadata: { email: maskedEmail },
           success: false,
           errorMessage: 'Invalid 2FA code',
         });
@@ -230,7 +243,7 @@ export async function POST(request: NextRequest) {
       category: AUDIT_CATEGORY.ADMIN_AUTH,
       details: 'Successful administrator login',
       metadata: {
-        email,
+        email: maskedEmail,
         role: admin.role,
         sessionId: session._id.toString(),
         passwordExpired,

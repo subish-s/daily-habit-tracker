@@ -100,7 +100,7 @@ export default function UserDetailsPage() {
         },
         body: JSON.stringify({
           action: nextAction,
-          confirmation: data.user.email,
+          confirmation: nextAction === 'suspend' ? 'SUSPEND' : undefined,
         }),
       });
       const text = await res.text();
@@ -149,7 +149,7 @@ export default function UserDetailsPage() {
   };
 
   const handleDeleteUser = async () => {
-    if (!data || deleteConfirmation !== data.user.email) return;
+    if (!data || deleteConfirmation !== 'DELETE') return;
     setDeleteLoading(true);
 
     try {
@@ -588,7 +588,7 @@ export default function UserDetailsPage() {
                 <button
                   type="button"
                   onClick={handleResetPassword}
-                  disabled={!newPassword || newPassword.length < 6 || resetLoading}
+                  disabled={!newPassword || newPassword.length < 8 || resetLoading}
                   className="flex-1 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-xs transition-colors shadow-md shadow-indigo-600/20 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {resetLoading ? 'Resetting...' : 'Reset Password'}
@@ -616,13 +616,13 @@ export default function UserDetailsPage() {
 
               <div className="mb-4">
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Type <span className="font-mono font-bold text-rose-600 dark:text-rose-400">{data.user.email}</span> to confirm:
+                  Type <span className="font-mono font-bold text-rose-600 dark:text-rose-400">DELETE</span> to confirm permanent removal of <span className="font-mono">{data.user.email}</span>:
                 </label>
                 <input
                   type="text"
                   value={deleteConfirmation}
                   onChange={(e) => setDeleteConfirmation(e.target.value)}
-                  placeholder="Enter user email exactly"
+                  placeholder="Type DELETE to confirm"
                   className="w-full px-3.5 py-2.5 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl text-sm focus:outline-none focus:border-rose-500 font-mono"
                 />
               </div>
@@ -642,7 +642,7 @@ export default function UserDetailsPage() {
                 <button
                   type="button"
                   onClick={handleDeleteUser}
-                  disabled={deleteConfirmation !== data.user.email || deleteLoading}
+                  disabled={deleteConfirmation !== 'DELETE' || deleteLoading}
                   className="flex-1 px-4 py-2.5 bg-rose-600 text-white rounded-xl hover:bg-rose-700 text-xs font-bold transition-colors shadow-md shadow-rose-600/20 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   {deleteLoading ? 'Purging Data…' : 'Permanently Delete User'}
@@ -658,8 +658,8 @@ export default function UserDetailsPage() {
   );
 
   async function handleResetPassword() {
-    if (!newPassword || newPassword.length < 6) {
-      setResetMessage({ type: 'error', text: 'Password must be at least 6 characters' });
+    if (!newPassword || newPassword.length < 8) {
+      setResetMessage({ type: 'error', text: 'Password must be at least 8 characters with uppercase, lowercase, and a number' });
       return;
     }
 
@@ -667,7 +667,10 @@ export default function UserDetailsPage() {
     try {
       const res = await fetch(`/api/admin/users/${userId}/reset-password`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-csrf-token': getCsrfToken(),
+        },
         body: JSON.stringify({ newPassword }),
       });
 

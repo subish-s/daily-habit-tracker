@@ -7,9 +7,8 @@ let cacheExpiry = 0;
 const CACHE_TTL_MS = 30_000;
 
 /**
- * Resolve WhatsApp admin session ID from MongoDB only.
- * Falls back to ADMIN_ID env var (session identifier, not a phone number).
- * Never uses hardcoded IDs.
+ * Resolve WhatsApp admin session ID strictly from MongoDB.
+ * Never reads hardcoded IDs or .env admin identifiers.
  */
 export async function resolveAdminSessionId(): Promise<string> {
   const now = Date.now();
@@ -17,7 +16,13 @@ export async function resolveAdminSessionId(): Promise<string> {
 
   await connectDB();
 
-  const adminUser = await Admin.findOne({ role: 'admin' }).select('_id').lean();
+  const adminUser = await Admin.findOne({
+    role: { $in: ['super_admin', 'admin'] },
+    isActive: { $ne: false },
+  })
+    .sort({ role: -1, createdAt: 1 })
+    .select('_id')
+    .lean();
   const adminUserId = (adminUser as { _id?: { toString(): string } } | null)?._id?.toString();
 
   if (adminUserId) {
@@ -53,25 +58,16 @@ export async function resolveAdminSessionId(): Promise<string> {
     }
   }
 
-  const envId = process.env.ADMIN_ID || process.env.ADMIN_SESSION_ID;
-  if (envId) {
-    cachedSessionId = envId;
-    cacheExpiry = now + CACHE_TTL_MS;
-    return envId;
-  }
-
   throw new Error(
-    'WhatsApp admin session not configured. Connect WhatsApp in admin dashboard or set ADMIN_ID in environment.'
+    'No connected WhatsApp admin session found in database. Connect WhatsApp from the admin dashboard.'
   );
 }
 
-/** Sync getter for hot paths — uses cache or ADMIN_ID env (session id, not credentials). */
+/** Sync getter for hot paths — returns cached DB session ID only (never falls back to .env or hardcoded IDs). */
 export function getAdminSessionIdSync(): string {
   if (cachedSessionId) return cachedSessionId;
-  const envId = process.env.ADMIN_ID || process.env.ADMIN_SESSION_ID;
-  if (envId) return envId;
-  console.warn('[Admin Session] Session ID not cached — resolveAdminSessionId() should run at boot');
-  return 'default';
+  console.warn('[Admin Session] Session ID not cached — call resolveAdminSessionId() first');
+  return '';
 }
 
 export function clearAdminSessionCache(): void {

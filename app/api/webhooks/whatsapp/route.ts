@@ -7,10 +7,19 @@ import MessageLog from '@/lib/models/MessageLog';
 import ReminderLog from '@/lib/models/ReminderLog';
 import AuditLog from '@/lib/models/AuditLog';
 import connectDB from '@/lib/mongodb';
-import { hashPhoneNumber } from '@/lib/security';
+import { hashPhoneNumber, timingSafeEqualString } from '@/lib/security';
 
 export async function POST(request: NextRequest) {
   try {
+    const expectedSecret = process.env.WHATSAPP_WEBHOOK_SECRET || '';
+    const suppliedSecret =
+      request.headers.get('x-webhook-secret') ||
+      request.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ||
+      '';
+    if (!expectedSecret || !timingSafeEqualString(suppliedSecret, expectedSecret)) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
     await connectDB();
 
     const body = await request.json();

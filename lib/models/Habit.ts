@@ -169,5 +169,7 @@ const HabitSchema = new Schema({
 });
 
 HabitSchema.index({ userId: 1, createdAt: -1 });
+// Supports dashboard & analytics active/hidden habit list + ordering
+HabitSchema.index({ userId: 1, active: 1, hidden: 1, order: 1 });
 
 export default mongoose.models.Habit || mongoose.model<Habit>('Habit', HabitSchema);

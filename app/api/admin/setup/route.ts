@@ -16,8 +16,8 @@ export async function GET() {
     const status = await getAdminSetupStatus();
     return apiSuccess(status);
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Setup status check failed';
-    return apiError(message, 'SETUP_STATUS_ERROR', 500);
+    console.error('Admin setup status error:', error);
+    return apiError('Setup status check failed', 'SETUP_STATUS_ERROR', 500);
   }
 }
 
@@ -65,7 +65,7 @@ export async function POST(request: NextRequest) {
       }
     );
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Failed to create admin account';
-    return apiError(message, 'SETUP_INTERNAL_ERROR', 500);
+    console.error('Admin setup error:', error);
+    return apiError('Failed to create admin account', 'SETUP_INTERNAL_ERROR', 500);
   }
 }

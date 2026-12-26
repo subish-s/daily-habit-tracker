@@ -6,6 +6,7 @@ import DailyLog from '@/lib/models/DailyLog';
 import MessageLog from '@/lib/models/MessageLog';
 import { sendWhatsAppMessage } from '@/lib/whatsapp';
 import { getToday } from '@/lib/utils';
+import { timingSafeEqualString } from '@/lib/security';
 import mongoose from 'mongoose';
 
 const COMPLETE_KEYWORDS = ['done', 'complete', 'completed', 'finished', 'yes', 'y', '1', 'done!', 'complete!'];
@@ -13,6 +14,15 @@ const HELP_KEYWORDS = ['help', 'menu', 'stop', 'unsubscribe', 'cancel'];
 
 export async function POST(request: NextRequest) {
     try {
+        const expectedSecret = process.env.WHATSAPP_WEBHOOK_SECRET || '';
+        const suppliedSecret =
+            request.headers.get('x-webhook-secret') ||
+            request.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ||
+            '';
+        if (!expectedSecret || !timingSafeEqualString(suppliedSecret, expectedSecret)) {
+            return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+        }
+
         const formData = await request.formData();
         const from = formData.get('From')?.toString();
         const body = formData.get('Body')?.toString().trim().toLowerCase();
