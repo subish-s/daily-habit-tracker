@@ -227,8 +227,9 @@ function LoginForm() {
                 <button
                   type="button"
                   tabIndex={-1}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute inset-y-0 right-0 flex items-center pr-3.5 text-[#94A3B8] hover:text-white transition-colors"
+                  className="absolute inset-y-0 right-0 flex min-w-[44px] items-center justify-center text-[#94A3B8] hover:text-white transition-colors"
                 >
                   {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
                 </button>

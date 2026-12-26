@@ -206,7 +206,7 @@ export default function UserDetailsPage() {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-screen">
+      <div className="flex items-center justify-center min-h-[60dvh]">
         <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-red-600"></div>
       </div>
     );
@@ -501,7 +501,7 @@ export default function UserDetailsPage() {
             Recent Activity Logs
           </h2>
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full min-w-[520px] text-sm">
               <thead className="bg-slate-50 dark:bg-slate-950/60 text-xs text-slate-500 dark:text-slate-400 font-semibold uppercase tracking-wider border-b border-slate-200 dark:border-slate-800">
                 <tr>
                   <th className="text-left py-3 px-4">Date</th>
@@ -549,7 +549,7 @@ export default function UserDetailsPage() {
         {/* Reset Password Modal */}
         {showResetModal && (
           <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl max-w-md w-full p-6">
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl max-w-md w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6">
               <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-2">Reset User Password</h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">Set a temporary or updated password for {data.user.email}.</p>
 
@@ -601,7 +601,7 @@ export default function UserDetailsPage() {
         {/* Destructive Action Safeguard Modal: Permanent User Deletion */}
         {showDeleteModal && (
           <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-            <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl max-w-md w-full p-6 border border-rose-200 dark:border-rose-900/60">
+            <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 border border-rose-200 dark:border-rose-900/60">
               <div className="flex items-center gap-3 text-rose-600 dark:text-rose-400 mb-3">
                 <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-rose-100 dark:bg-rose-950/60 font-bold text-lg">⚠️</span>
                 <div>

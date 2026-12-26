@@ -249,7 +249,7 @@ export default function PresetsPage() {
                         <button
                           type="button"
                           onClick={() => toggleExpand(preset._id)}
-                          className="ml-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 border border-indigo-200/60 dark:border-indigo-800/50 transition-colors"
+                          className="inline-flex min-h-11 shrink-0 items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 border border-indigo-200/60 dark:border-indigo-800/50 transition-colors"
                         >
                           <span>{expandedIds[preset._id] ? 'Hide Habits' : 'View Habits'}</span>
                           {expandedIds[preset._id] ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
