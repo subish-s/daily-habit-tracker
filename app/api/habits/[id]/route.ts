@@ -13,6 +13,9 @@ export async function GET(
     await connectDB();
     const userId = requireAuth(request);
     const { id: habitId } = await params;
+    if (!mongoose.isValidObjectId(habitId)) {
+      return NextResponse.json({ error: 'Invalid habit ID' }, { status: 400 });
+    }
 
     const habit = await Habit.findOne({
       _id: new mongoose.Types.ObjectId(habitId),
@@ -92,9 +95,12 @@ export async function PUT(
     await connectDB();
     const userId = requireAuth(request);
     const { id: habitId } = await params;
+    if (!mongoose.isValidObjectId(habitId)) {
+      return NextResponse.json({ error: 'Invalid habit ID' }, { status: 400 });
+    }
     const data = await request.json();
 
-    const { name, category, type, steps, targetPerDay, schedule, order, whatsappEnabled, whatsappFrequency, whatsappTime, active, inactiveAlertDays, reminderEnabled, reminderTime, reminderInterval, maxReminders, reminderMessages, activityLoggingEnabled, advancedMode, subActivities, hidden, sendRemainder } = data;
+    const { name, category, type, steps, targetPerDay, schedule, order, description, descriptionEnabled, dynamicChecklist, checklistPrompt, whatsappEnabled, whatsappFrequency, whatsappTime, active, inactiveAlertDays, reminderEnabled, reminderTime, reminderInterval, maxReminders, reminderMessages, activityLoggingEnabled, advancedMode, subActivities, hidden, sendRemainder } = data;
 
     // Verify ownership
     const existing = await Habit.findOne({
@@ -114,6 +120,10 @@ export async function PUT(
     if (targetPerDay !== undefined) updateData.targetPerDay = targetPerDay;
     if (schedule !== undefined) updateData.schedule = schedule;
     if (order !== undefined) updateData.order = order;
+    if (description !== undefined) updateData.description = typeof description === 'string' ? description.slice(0, 2000) : '';
+    if (descriptionEnabled !== undefined) updateData.descriptionEnabled = Boolean(descriptionEnabled);
+    if (dynamicChecklist !== undefined) updateData.dynamicChecklist = Boolean(dynamicChecklist);
+    if (checklistPrompt !== undefined) updateData.checklistPrompt = typeof checklistPrompt === 'string' ? checklistPrompt.slice(0, 300) : '';
     if (whatsappEnabled !== undefined) updateData.whatsappEnabled = whatsappEnabled;
     if (whatsappFrequency !== undefined) updateData.whatsappFrequency = whatsappFrequency;
     if (whatsappTime !== undefined) updateData.whatsappTime = whatsappTime;

@@ -1,7 +1,26 @@
 import connectDB from './mongodb';
 import Preset from './models/Preset';
 
+let initPresetsPromise: Promise<void> | null = null;
+let presetsReadyAt = 0;
+const PRESET_CACHE_TTL_MS = 10 * 60 * 1000;
+
 export async function initPresets() {
+  if (Date.now() < presetsReadyAt) return;
+  if (initPresetsPromise) return initPresetsPromise;
+
+  initPresetsPromise = seedPresetsInternal()
+    .then(() => {
+      presetsReadyAt = Date.now() + PRESET_CACHE_TTL_MS;
+    })
+    .finally(() => {
+      initPresetsPromise = null;
+    });
+
+  return initPresetsPromise;
+}
+
+async function seedPresetsInternal() {
   await connectDB();
 
   const presets = [

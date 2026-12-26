@@ -55,7 +55,7 @@ export async function POST(req: NextRequest) {
       ? body.date
       : todayStr;
 
-    const note = typeof body.note === 'string' ? body.note.trim() : '';
+    const note = typeof body.note === 'string' ? body.note.trim().slice(0, 200) : '';
 
     const user = await User.findById(new mongoose.Types.ObjectId(userId));
     if (!user) {
@@ -82,12 +82,11 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Sort ascending by date
+    // Sort ascending by date and derive current weight from the latest chronological entry
     user.weightHistory.sort((a: any, b: any) => a.date.localeCompare(b.date));
-
-    // Update current weight and timestamp
-    user.weight = weightNum;
-    user.lastWeightUpdate = new Date();
+    const latestEntry = user.weightHistory[user.weightHistory.length - 1];
+    user.weight = latestEntry ? latestEntry.weight : weightNum;
+    user.lastWeightUpdate = latestEntry?.loggedAt ? new Date(latestEntry.loggedAt) : new Date();
 
     await user.save();
 
