@@ -73,6 +73,7 @@ export default function AdminSettingsPage() {
   const [twoFactorBusy, setTwoFactorBusy] = useState(false);
   const [twoFactorMessage, setTwoFactorMessage] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
   const [copiedSecret, setCopiedSecret] = useState(false);
+  const [copiedBackupCodes, setCopiedBackupCodes] = useState(false);
   const [showSecretKey, setShowSecretKey] = useState(false);
 
   const toggleRevealSecret = () => {
@@ -348,12 +349,12 @@ export default function AdminSettingsPage() {
 
       {/* Two-Factor Authentication Management */}
       <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm sm:p-6" aria-labelledby="two-factor-title">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-start gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+          <div className="flex items-start gap-3 min-w-0">
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
               <Smartphone size={20} />
             </span>
-            <div>
+            <div className="min-w-0">
               <h2 id="two-factor-title" className="font-bold text-slate-900 dark:text-white">Two-Factor Authentication (2FA)</h2>
               <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
                 Protect your account using standard TOTP authenticator apps (Google Authenticator, Microsoft Authenticator, 1Password).
@@ -361,11 +362,11 @@ export default function AdminSettingsPage() {
             </div>
           </div>
           {status?.twoFactorEnabled ? (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 dark:bg-emerald-950/50 px-3 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+            <span className="inline-flex shrink-0 self-start items-center gap-1.5 rounded-full bg-emerald-50 dark:bg-emerald-950/50 px-3 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300">
               <CheckCircle2 size={14} /> Enabled
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 dark:bg-amber-950/50 px-3 py-1 text-xs font-bold text-amber-800 dark:text-amber-300">
+            <span className="inline-flex shrink-0 self-start items-center gap-1.5 rounded-full bg-amber-50 dark:bg-amber-950/50 px-3 py-1 text-xs font-bold text-amber-800 dark:text-amber-300">
               <ShieldAlert size={14} /> Required
             </span>
           )}
@@ -454,15 +455,15 @@ export default function AdminSettingsPage() {
                       {showSecretKey ? 'Hide Key' : 'Reveal Key'}
                     </button>
                   </div>
-                  <div className="mt-1 flex items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 p-2.5">
-                    <code className="break-all font-mono text-xs sm:text-sm font-bold tracking-widest text-indigo-600 dark:text-indigo-400">
+                  <div className="mt-1 flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 p-2.5">
+                    <code className="break-all font-mono text-xs sm:text-sm font-bold tracking-wider sm:tracking-widest text-indigo-600 dark:text-indigo-400 min-w-0">
                       {showSecretKey ? twoFactorSecret : '••••••••••••••••••••••••••••••••'}
                     </code>
                     <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
                         onClick={toggleRevealSecret}
-                        className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+                        className="min-h-9 min-w-9 flex items-center justify-center p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
                         title={showSecretKey ? 'Hide key' : 'Reveal key'}
                         aria-label={showSecretKey ? 'Hide key' : 'Reveal key'}
                       >
@@ -475,7 +476,7 @@ export default function AdminSettingsPage() {
                           setCopiedSecret(true);
                           setTimeout(() => setCopiedSecret(false), 2000);
                         }}
-                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+                        className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
                       >
                         {copiedSecret ? <Check size={14} className="text-emerald-600 dark:text-emerald-400" /> : <Copy size={14} />}
                         {copiedSecret ? 'Copied' : 'Copy'}
@@ -503,10 +504,26 @@ export default function AdminSettingsPage() {
 
             {backupCodes.length > 0 && (
               <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 p-4">
-                <p className="text-xs font-bold text-slate-800 dark:text-slate-200">Save Your Emergency Backup Codes:</p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                  Keep these safe in case you lose access to your authenticator device.
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-bold text-slate-800 dark:text-slate-200">Save Your Emergency Backup Codes:</p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      Keep these safe in case you lose access to your authenticator device.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(backupCodes.join('\n'));
+                      setCopiedBackupCodes(true);
+                      setTimeout(() => setCopiedBackupCodes(false), 2000);
+                    }}
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-1.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                  >
+                    {copiedBackupCodes ? <Check size={13} className="text-emerald-600 dark:text-emerald-400" /> : <Copy size={13} />}
+                    {copiedBackupCodes ? 'Copied All' : 'Copy All'}
+                  </button>
+                </div>
                 <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
                   {backupCodes.map((code) => (
                     <code key={code} className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-2 py-1.5 text-center font-mono text-xs font-bold text-slate-700 dark:text-slate-300">
@@ -616,19 +633,32 @@ export default function AdminSettingsPage() {
               )}
             </div>
 
-            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
-              Confirm new password
-              <input
-                required
-                type="password"
-                autoComplete="new-password"
-                minLength={14}
-                maxLength={256}
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                className={inputClass}
-              />
-            </label>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
+                Confirm new password
+                <input
+                  required
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={14}
+                  maxLength={256}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  className={inputClass}
+                />
+              </label>
+              {confirmPassword && (
+                <p
+                  className={`mt-2 text-xs font-semibold ${
+                    newPassword === confirmPassword
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-rose-600 dark:text-rose-400'
+                  }`}
+                >
+                  {newPassword === confirmPassword ? '✓ Passwords match' : '• Passwords do not match'}
+                </p>
+              )}
+            </div>
           </div>
 
           {passwordMessage && (
@@ -669,12 +699,12 @@ export default function AdminSettingsPage() {
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={loadSessions}
               disabled={sessionsLoading}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
             >
               <RefreshCw size={13} className={sessionsLoading ? 'animate-spin' : ''} /> Refresh
             </button>
@@ -682,7 +712,7 @@ export default function AdminSettingsPage() {
               type="button"
               onClick={() => revokeSession(undefined, true)}
               disabled={revokingBusy || sessions.length <= 1}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-rose-200 dark:border-rose-900/50 bg-rose-50 dark:bg-rose-950/40 px-3.5 text-xs font-bold text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/60 disabled:opacity-40 transition-colors"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-rose-200 dark:border-rose-900/50 bg-rose-50 dark:bg-rose-950/40 px-3.5 text-xs font-bold text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/60 disabled:opacity-40 transition-colors"
             >
               <Trash2 size={13} /> Revoke All Other Sessions
             </button>
