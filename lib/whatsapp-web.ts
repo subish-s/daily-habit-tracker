@@ -184,10 +184,10 @@ class WhatsAppClientManager {
       );
 
       await AuditLog.create({
-        ADMIN_SESSION_ID,
         action: status === 'connected' ? 'client_connected' : 'client_connecting',
         category: 'whatsapp_session',
         details: `WhatsApp client login: ${loginResult?.message || ''}`,
+        metadata: { sessionId: ADMIN_SESSION_ID },
         success: status === 'connected',
       });
     } catch (e) {
@@ -219,10 +219,10 @@ class WhatsAppClientManager {
     try {
       await connectDB();
       await AuditLog.create({
-        ADMIN_SESSION_ID,
         action: success ? 'send_message' : 'send_message_failed',
         category: 'whatsapp_message',
         details: success ? `Message sent to ${contactName || to}` : `Failed: ${error}`,
+        metadata: { sessionId: ADMIN_SESSION_ID },
         success,
         errorMessage: error,
       });
@@ -249,10 +249,10 @@ class WhatsAppClientManager {
     try {
       await connectDB();
       await AuditLog.create({
-        ADMIN_SESSION_ID,
         action: 'client_disconnected',
         category: 'whatsapp_session',
         details: 'WhatsApp client disconnected',
+        metadata: { sessionId: ADMIN_SESSION_ID },
         success: true,
       });
     } catch (e) {
@@ -274,10 +274,10 @@ class WhatsAppClientManager {
         { upsert: true }
       );
       await AuditLog.create({
-        ADMIN_SESSION_ID,
         action: 'client_logout',
         category: 'whatsapp_session',
         details: 'WhatsApp client logged out via dedicated /session/logout route',
+        metadata: { sessionId: ADMIN_SESSION_ID },
         success: !!result?.success,
       });
     } catch (e) { /* non-fatal */ }
@@ -293,10 +293,10 @@ class WhatsAppClientManager {
       await connectDB();
       await WhatsAppSession.deleteOne({ ADMIN_SESSION_ID });
       await AuditLog.create({
-        ADMIN_SESSION_ID,
         action: 'session_removed',
         category: 'whatsapp_session',
         details: 'Full session removed (data cleared)',
+        metadata: { sessionId: ADMIN_SESSION_ID },
         success: !!result?.success,
       });
     } catch (e) { /* ignore */ }

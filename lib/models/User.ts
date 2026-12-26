@@ -166,5 +166,9 @@ const UserSchema = new Schema({
 // Create indexes
 UserSchema.index({ email: 1 }, { unique: true });
 UserSchema.index({ username: 1 }, { unique: true, sparse: true });
+// Supports admin status filtering/counts (active, suspended, rate-limited)
+UserSchema.index({ isActive: 1, lockUntil: 1 });
+// Supports WhatsApp summary/broadcast recipient targeting
+UserSchema.index({ whatsappAutomation: 1, whatsappVerified: 1 });
 
 export default mongoose.models.User || mongoose.model<User>('User', UserSchema);

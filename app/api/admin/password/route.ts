@@ -62,7 +62,7 @@ export async function POST(request: NextRequest) {
       { message: 'Password updated successfully. You can sign in now.', status: 200 }
     );
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Password update failed';
-    return apiError(message, 'PASSWORD_INTERNAL_ERROR', 500);
+    console.error('Admin password update error:', error);
+    return apiError('Password update failed', 'PASSWORD_INTERNAL_ERROR', 500);
   }
 }

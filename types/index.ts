@@ -92,6 +92,7 @@ export interface Habit {
   inactiveAlertDays?: number;
   active?: boolean;
   streak: number;
+  longestStreak?: number;
   lastCompletedDate?: string | null;
   reminderEnabled?: boolean;
   reminderTime?: string;
@@ -125,6 +126,46 @@ export interface WorkoutData {
   totalDuration?: number; // in minutes
   intensity: 'low' | 'medium' | 'high';
   goal?: 'weight-loss' | 'maintain' | 'weight-gain';
+}
+
+export interface WorkoutAnalyticsStats {
+  totalSessions: number;
+  totalVolumeKg: number;
+  totalCalories: number;
+  totalDurationMin: number;
+  totalCompletedSets: number;
+  avgIntensity: 'low' | 'medium' | 'high' | null;
+  dailyChart: Array<{
+    date: string;
+    volumeKg: number;
+    calories: number;
+    durationMin: number;
+    sessions: number;
+  }>;
+  personalRecords: Array<{
+    exerciseName: string;
+    bestWeightKg: number;
+    bestReps: number;
+    estimated1RM: number;
+    totalVolumeKg: number;
+    sessionsCount: number;
+    lastDate: string;
+    daysSinceLast: number;
+    status: 'overload' | 'layoff-reset' | 'steady';
+    nextTargetWeightKg: number;
+  }>;
+  recentSessions: Array<{
+    id: string;
+    habitId: string;
+    habitName: string;
+    date: string;
+    intensity: 'low' | 'medium' | 'high';
+    durationMin: number;
+    caloriesBurned: number;
+    totalVolumeKg: number;
+    completedSets: number;
+    exercises: ExerciseEntry[];
+  }>;
 }
 
 export interface DynamicStep {

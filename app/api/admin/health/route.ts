@@ -34,15 +34,16 @@ export async function GET(request: NextRequest) {
         checklist,
       },
     });
-  } catch (error: any) {
-    if (error.message === 'Unauthorized') {
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Unknown error';
+    if (message === 'Unauthorized') {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
     console.error('[Health Check] Error:', error);
     return NextResponse.json({
       status: 'unhealthy',
       timestamp: new Date().toISOString(),
-      error: error.message || 'Health check failed',
+      error: 'Health check failed',
     }, { status: 500 });
   }
 }

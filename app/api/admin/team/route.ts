@@ -7,6 +7,8 @@ import { adminInviteSchema, adminRoleUpdateSchema } from '@/lib/validations/admi
 import { apiError } from '@/lib/api-response';
 import { writeAuditLogFromRequest } from '@/lib/audit-log';
 import { AUDIT_ACTIONS, AUDIT_CATEGORY } from '@/lib/audit-log-constants';
+import { maskEmail, maskIpAddress } from '@/lib/pii';
+import mongoose from 'mongoose';
 
 export const runtime = 'nodejs';
 
@@ -21,17 +23,21 @@ export async function GET(request: NextRequest) {
       .sort({ createdAt: -1 })
       .lean();
 
-    const sanitized = admins.map((a: any) => ({
-      _id: a._id.toString(),
-      email: a.email,
-      role: a.role,
-      isActive: a.isActive !== false,
-      twoFactorEnabled: Boolean(a.twoFactorEnabled),
-      lastLogin: a.lastLogin,
-      lastLoginIP: a.lastLoginIP,
-      createdAt: a.createdAt,
-      isSelf: a._id.toString() === auth.adminId,
-    }));
+    const sanitized = admins.map((a: any) => {
+      const isSelf = a._id.toString() === auth.adminId;
+      const canSeeUnmasked = isSelf || auth.role === 'super_admin';
+      return {
+        _id: a._id.toString(),
+        email: canSeeUnmasked ? a.email : maskEmail(a.email),
+        role: a.role,
+        isActive: a.isActive !== false,
+        twoFactorEnabled: Boolean(a.twoFactorEnabled),
+        lastLogin: a.lastLogin,
+        lastLoginIP: canSeeUnmasked ? a.lastLoginIP : maskIpAddress(a.lastLoginIP),
+        createdAt: a.createdAt,
+        isSelf,
+      };
+    });
 
     return NextResponse.json({
       success: true,
@@ -142,14 +148,18 @@ export async function PATCH(request: NextRequest) {
     }
 
     const { adminId, role, isActive, resetMFA } = body;
-    if (!adminId) return apiError('Admin ID is required', 'MISSING_PARAM', 400);
+    if (!adminId || !mongoose.isValidObjectId(adminId)) {
+      return apiError('Valid Admin ID is required', 'INVALID_PARAM', 400);
+    }
 
     await connectDB();
     const targetAdmin = await Admin.findById(adminId);
     if (!targetAdmin) return apiError('Target administrator not found', 'NOT_FOUND', 404);
 
-    // Safeguard: Prevent modifying the last super_admin
-    if (targetAdmin.role === 'super_admin' && (role !== 'super_admin' || isActive === false)) {
+    // Safeguard: Prevent demoting or deactivating the last super_admin
+    const isDemoting = role !== undefined && role !== 'super_admin';
+    const isDeactivating = isActive === false;
+    if (targetAdmin.role === 'super_admin' && (isDemoting || isDeactivating)) {
       const superAdminCount = await Admin.countDocuments({ role: 'super_admin', isActive: true });
       if (superAdminCount <= 1) {
         return apiError(

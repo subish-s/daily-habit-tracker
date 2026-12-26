@@ -1,8 +1,10 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Activity, Heart, Ruler, Scale, UserRound, ChevronRight } from 'lucide-react';
+import { Activity, Dumbbell, Flame, Heart, Ruler, Scale, UserRound, ChevronRight } from 'lucide-react';
+import { motion } from 'framer-motion';
 import { DailyLog } from '@/types';
+import { calculateVolume } from '@/lib/workout-progression';
 
 interface HealthStatusCardProps {
   onSetupRequest?: () => void;
@@ -55,6 +57,9 @@ export default function HealthStatusCard({ onSetupRequest, logs = [] }: HealthSt
     return {
       sessions: recent.length,
       recordedCalories: recent.reduce((total, log) => total + (log.workoutData?.caloriesBurned || 0), 0),
+      totalVolumeKg: Math.round(
+        recent.reduce((total, log) => total + calculateVolume(log.workoutData?.exercises || []), 0)
+      ),
     };
   }, [logs]);
 
@@ -95,6 +100,24 @@ export default function HealthStatusCard({ onSetupRequest, logs = [] }: HealthSt
           </div>
         ))}
       </div>
+
+      {weeklyActivity.sessions > 0 && (
+        <motion.div
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="relative mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-orange-200/70 bg-orange-50/70 px-3 py-2 text-[11px] font-bold text-orange-800 dark:border-orange-500/20 dark:bg-orange-500/10 dark:text-orange-300"
+        >
+          <span className="inline-flex items-center gap-1">
+            <Dumbbell size={12} /> {weeklyActivity.sessions} {weeklyActivity.sessions === 1 ? 'session' : 'sessions'}
+          </span>
+          <span className="opacity-40">•</span>
+          <span className="tabular-nums">{weeklyActivity.totalVolumeKg.toLocaleString()} kg volume</span>
+          <span className="opacity-40">•</span>
+          <span className="inline-flex items-center gap-1 tabular-nums">
+            <Flame size={12} className="text-rose-500" /> {weeklyActivity.recordedCalories.toLocaleString()} kcal
+          </span>
+        </motion.div>
+      )}
 
       <div className="relative mt-4 flex items-center justify-between border-t border-slate-100 pt-3 dark:border-slate-800">
         <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">

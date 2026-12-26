@@ -5,12 +5,12 @@ export type { AuditCategory };
 export { AUDIT_CATEGORIES };
 
 export interface IAuditLog extends Document {
-  adminId?: mongoose.Types.ObjectId;
-  userId?: mongoose.Types.ObjectId;
+  adminId?: mongoose.Types.ObjectId | null;
+  userId?: mongoose.Types.ObjectId | null;
   action: string;
   actionType?: string;
   category: AuditCategory;
-  targetResourceId?: string;
+  targetResourceId?: string | null;
   details?: string;
   metadata?: Record<string, unknown>;
   ipAddress?: string;
@@ -112,15 +112,14 @@ AuditLogSchema.pre(
   }
 );
 
-AuditLogSchema.pre('save', function (next) {
+AuditLogSchema.pre('save', function () {
   if (!this.isNew) {
-    return next(new Error('Audit logs are append-only and cannot be modified.'));
+    throw new Error('Audit logs are append-only and cannot be modified.');
   }
   // Synchronize actionType with action if actionType was not provided
   if (!this.actionType && this.action) {
     this.actionType = this.action;
   }
-  next();
 });
 
 const AuditLog: Model<IAuditLog> =

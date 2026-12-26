@@ -112,11 +112,16 @@ export async function validateAndTouchAdminSession(
 
 export async function revokeAdminSession(
   sessionIdOrToken: string,
-  reason = 'Admin logged out or session revoked'
+  reason = 'Admin logged out or session revoked',
+  scopeAdminId?: string
 ): Promise<boolean> {
-  const query = mongoose.Types.ObjectId.isValid(sessionIdOrToken)
+  const query: Record<string, unknown> = mongoose.Types.ObjectId.isValid(sessionIdOrToken)
     ? { _id: new mongoose.Types.ObjectId(sessionIdOrToken) }
     : { sessionToken: sessionIdOrToken };
+
+  if (scopeAdminId && mongoose.Types.ObjectId.isValid(scopeAdminId)) {
+    query.adminId = new mongoose.Types.ObjectId(scopeAdminId);
+  }
 
   const result = await AdminSession.updateOne(
     { ...query, isRevoked: false },

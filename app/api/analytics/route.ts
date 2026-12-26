@@ -378,6 +378,172 @@ export async function GET(request: NextRequest) {
       logCount: data.count,
     }));
 
+    // 10. Gym & Workout Analytics (real persisted workoutData logs)
+    const habitNameById = new Map<string, string>();
+    for (const h of habits) {
+      habitNameById.set(h._id.toString(), h.name || 'Workout');
+    }
+
+    const todayStr = getToday();
+    const todayMs = new Date(`${todayStr}T12:00:00Z`).getTime();
+    const intensityScoreMap: Record<'low' | 'medium' | 'high', number> = { low: 1, medium: 2, high: 3 };
+    let totalSessions = 0;
+    let totalVolumeKg = 0;
+    let totalCalories = 0;
+    let totalDurationMin = 0;
+    let totalCompletedSets = 0;
+    let intensityScoreSum = 0;
+
+    const workoutDailyMap = new Map<string, { volumeKg: number; calories: number; durationMin: number; sessions: number }>();
+    const prMap = new Map<string, {
+      displayName: string;
+      bestWeightKg: number;
+      bestReps: number;
+      estimated1RM: number;
+      totalVolumeKg: number;
+      sessionDates: Set<string>;
+      lastDate: string;
+      lastWeightKg: number;
+    }>();
+
+    const recentSessions: Array<{
+      id: string;
+      habitId: string;
+      habitName: string;
+      date: string;
+      intensity: 'low' | 'medium' | 'high';
+      durationMin: number;
+      caloriesBurned: number;
+      totalVolumeKg: number;
+      completedSets: number;
+      exercises: Array<{ name: string; sets: Array<{ reps?: number; weight?: number; duration?: number; completed: boolean }>; notes?: string }>;
+    }> = [];
+
+    for (const log of logs as any[]) {
+      if (!log.completed || !log.workoutData) continue;
+      const wd = log.workoutData;
+      const exercises = Array.isArray(wd.exercises) ? wd.exercises : [];
+      const intensity: 'low' | 'medium' | 'high' = ['low', 'medium', 'high'].includes(wd.intensity) ? wd.intensity : 'medium';
+      const durationMin = Number.isFinite(Number(wd.totalDuration)) ? Math.max(0, Number(wd.totalDuration)) : 0;
+      const caloriesBurned = Number.isFinite(Number(wd.caloriesBurned)) ? Math.max(0, Number(wd.caloriesBurned)) : 0;
+
+      let sessionVolume = 0;
+      let sessionSets = 0;
+
+      for (const ex of exercises) {
+        const rawName = typeof ex?.name === 'string' ? ex.name.trim() : '';
+        const normKey = rawName
+          .replace(/^\d+[\.\)]\s*/, '')
+          .split(':')[0]
+          .replace(/\(.*?\)/g, '')
+          .replace(/\[.*?\]/g, '')
+          .trim()
+          .toLowerCase();
+        const sets = Array.isArray(ex?.sets) ? ex.sets : [];
+
+        for (const s of sets) {
+          if (!s?.completed && !(Number(s?.weight) > 0)) continue;
+          const w = Number.isFinite(Number(s?.weight)) ? Math.max(0, Number(s.weight)) : 0;
+          const r = Number.isFinite(Number(s?.reps)) ? Math.max(0, Number(s.reps)) : 0;
+          sessionVolume += w * r;
+          sessionSets += 1;
+
+          if (normKey && w > 0) {
+            const est1RM = r > 1 ? Math.round(w * (1 + r / 30) * 10) / 10 : w;
+            const existing = prMap.get(normKey);
+            if (!existing) {
+              prMap.set(normKey, {
+                displayName: rawName.replace(/^\d+[\.\)]\s*/, '').split(':')[0].trim() || rawName,
+                bestWeightKg: w,
+                bestReps: r,
+                estimated1RM: est1RM,
+                totalVolumeKg: w * r,
+                sessionDates: new Set([log.date]),
+                lastDate: log.date,
+                lastWeightKg: w,
+              });
+            } else {
+              existing.totalVolumeKg += w * r;
+              existing.sessionDates.add(log.date);
+              if (est1RM > existing.estimated1RM || (est1RM === existing.estimated1RM && w > existing.bestWeightKg)) {
+                existing.bestWeightKg = w;
+                existing.bestReps = r;
+                existing.estimated1RM = est1RM;
+              }
+              if (log.date >= existing.lastDate) {
+                existing.lastDate = log.date;
+                existing.lastWeightKg = w;
+              }
+            }
+          }
+        }
+      }
+
+      sessionVolume = Math.round(sessionVolume);
+      totalSessions += 1;
+      totalVolumeKg += sessionVolume;
+      totalCalories += caloriesBurned;
+      totalDurationMin += durationMin;
+      totalCompletedSets += sessionSets;
+      intensityScoreSum += intensityScoreMap[intensity];
+
+      const dayAgg = workoutDailyMap.get(log.date) || { volumeKg: 0, calories: 0, durationMin: 0, sessions: 0 };
+      dayAgg.volumeKg += sessionVolume;
+      dayAgg.calories += caloriesBurned;
+      dayAgg.durationMin += durationMin;
+      dayAgg.sessions += 1;
+      workoutDailyMap.set(log.date, dayAgg);
+
+      recentSessions.push({
+        id: log._id.toString(),
+        habitId: log.habitId.toString(),
+        habitName: habitNameById.get(log.habitId.toString()) || 'Workout',
+        date: log.date,
+        intensity,
+        durationMin,
+        caloriesBurned,
+        totalVolumeKg: sessionVolume,
+        completedSets: sessionSets,
+        exercises,
+      });
+    }
+
+    const avgIntensityScore = totalSessions > 0 ? intensityScoreSum / totalSessions : 0;
+    const avgIntensity: 'low' | 'medium' | 'high' | null =
+      totalSessions === 0 ? null : avgIntensityScore >= 2.5 ? 'high' : avgIntensityScore >= 1.5 ? 'medium' : 'low';
+
+    const workoutDailyChart = Array.from(workoutDailyMap.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([date, agg]) => ({ date, ...agg }));
+
+    const personalRecords = Array.from(prMap.values())
+      .map((pr) => {
+        const lastMs = new Date(`${pr.lastDate}T12:00:00Z`).getTime();
+        const daysSinceLast = Math.max(0, Math.round((todayMs - lastMs) / 86_400_000));
+        const status: 'overload' | 'layoff-reset' | 'steady' =
+          daysSinceLast > 7 ? 'layoff-reset' : 'overload';
+        const nextTargetWeightKg =
+          status === 'layoff-reset'
+            ? Math.max(2.5, Math.round(pr.lastWeightKg * 0.9 * 2) / 2)
+            : Math.round((pr.lastWeightKg + 2.5) * 2) / 2;
+        return {
+          exerciseName: pr.displayName,
+          bestWeightKg: pr.bestWeightKg,
+          bestReps: pr.bestReps,
+          estimated1RM: pr.estimated1RM,
+          totalVolumeKg: Math.round(pr.totalVolumeKg),
+          sessionsCount: pr.sessionDates.size,
+          lastDate: pr.lastDate,
+          daysSinceLast,
+          status,
+          nextTargetWeightKg,
+        };
+      })
+      .sort((a, b) => b.estimated1RM - a.estimated1RM)
+      .slice(0, 8);
+
+    recentSessions.sort((a, b) => b.date.localeCompare(a.date));
+
     return NextResponse.json({
       startDate,
       endDate,
@@ -406,6 +572,17 @@ export async function GET(request: NextRequest) {
         healthGoal: typedUserDoc?.healthGoal || 'maintain',
         history: weightHistory,
         monthlyStats,
+      },
+      workoutStats: {
+        totalSessions,
+        totalVolumeKg: Math.round(totalVolumeKg),
+        totalCalories: Math.round(totalCalories),
+        totalDurationMin: Math.round(totalDurationMin),
+        totalCompletedSets,
+        avgIntensity,
+        dailyChart: workoutDailyChart,
+        personalRecords,
+        recentSessions: recentSessions.slice(0, 12),
       },
     });
   } catch (error: any) {

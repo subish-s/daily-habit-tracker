@@ -16,14 +16,24 @@ export async function GET(request: NextRequest) {
       );
     }
     await connectDB();
-    const account = await Admin.findById(admin.adminId).select('twoFactorEnabled passwordChangedAt').lean().exec() as { twoFactorEnabled?: boolean; passwordChangedAt?: Date | null } | null;
-    if (!account) return NextResponse.json({ authenticated: false }, { status: 401 });
+    const account = await Admin.findById(admin.adminId)
+      .select('isActive twoFactorEnabled passwordChangedAt role')
+      .lean()
+      .exec() as {
+        isActive?: boolean;
+        twoFactorEnabled?: boolean;
+        passwordChangedAt?: Date | null;
+        role?: string;
+      } | null;
+    if (!account || account.isActive === false) {
+      return NextResponse.json({ authenticated: false }, { status: 401 });
+    }
     
     const response = NextResponse.json({
       authenticated: true,
       adminId: admin.adminId,
       email: admin.email,
-      role: admin.role,
+      role: account.role || admin.role,
       twoFactorVerified: admin.twoFactorVerified,
       twoFactorEnabled: Boolean(account.twoFactorEnabled),
       passwordChangedAt: account.passwordChangedAt || null,

@@ -6,6 +6,7 @@ import { toast } from 'react-hot-toast';
 import { Habit, DailyLog, SubActivity, WorkoutData } from '@/types';
 import { useApp } from '@/context/AppContext';
 import TrackHabitDrawer from './TrackHabitDrawer';
+import { calculateVolume } from '@/lib/workout-progression';
 
 
 import {
@@ -88,6 +89,21 @@ export default function UnifiedHabitList({
       totalHabits,
     };
   }, [habits, logs, selectedDate]);
+
+  const getHabitLog = (habitId: string, stepIndex?: number) =>
+    logs.find(
+      (l) =>
+        l.habitId === habitId &&
+        l.date === selectedDate &&
+        (stepIndex !== undefined
+          ? l.stepIndex === stepIndex
+          : l.stepIndex === null || l.stepIndex === undefined)
+    );
+
+  const isGymHabit = (habit: Habit) =>
+    habit.category === 'Fitness' ||
+    habit.category === 'Workout' ||
+    /\b(gym|workout|lift|strength|push|pull|leg|ppl|training)\b/i.test(habit.name);
 
   const getActivityNote = (habitId: string) => {
     const log = logs.find(
@@ -199,6 +215,7 @@ export default function UnifiedHabitList({
             habit={activityModal.habit}
             initialAdvancedMode={globalAdvancedMode}
             selectedDate={selectedDate}
+            existingLog={getHabitLog(activityModal.habit.id, activityModal.stepIndex)}
             onConfirm={handleActivityConfirm}
             onCancel={() => setActivityModal(null)}
           />
@@ -224,6 +241,13 @@ export default function UnifiedHabitList({
             const categoryConfig = CATEGORIES[habit.category as CategoryKey] || CATEGORIES.Other;
             const CategoryIcon = categoryConfig.icon;
             const activityNote = getActivityNote(habit.id);
+            const habitLog = getHabitLog(habit.id);
+            const workoutData = habitLog?.completed ? habitLog.workoutData : undefined;
+            const workoutVolumeKg = workoutData ? Math.round(calculateVolume(workoutData.exercises || [])) : 0;
+            const workoutSets = workoutData
+              ? (workoutData.exercises || []).reduce((sum, ex) => sum + ex.sets.filter((s) => s.completed).length, 0)
+              : 0;
+            const gymHabit = isGymHabit(habit);
             const isExpanded = expandedHabit === habit.id;
 
             return (
@@ -295,9 +319,17 @@ export default function UnifiedHabitList({
                       </span>
                     )}
 
-                      {isCompleted && activityNote && (
+                      {isCompleted && activityNote && !workoutData && (
                       <span className="w-full truncate text-[11px] text-gray-400 font-medium sm:w-auto sm:inline-block">
                         • {activityNote}
+                      </span>
+                    )}
+
+                      {workoutData && (
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-orange-50 dark:bg-orange-500/15 border border-orange-200/70 dark:border-orange-500/25 px-2 py-0.5 text-[10px] font-black text-orange-700 dark:text-orange-300 tabular-nums">
+                        <Dumbbell size={10} />
+                        {workoutData.exercises?.length || 0} ex • {workoutSets} sets • {workoutVolumeKg.toLocaleString()} kg
+                        {workoutData.caloriesBurned ? ` • ${workoutData.caloriesBurned} kcal` : ''}
                       </span>
                     )}
                     </span>
@@ -305,18 +337,22 @@ export default function UnifiedHabitList({
 
                   {/* Keep expansion independent from completion. */}
                   <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-                    {(habit.advancedMode || habit.activityLoggingEnabled || globalAdvancedMode) && (
+                    {(gymHabit || habit.advancedMode || habit.activityLoggingEnabled || globalAdvancedMode) && !readOnly && (
                       <button
                         type="button"
-                        title="Open deep tracking & workout logging"
-                        aria-label={`Open deep logging for ${habit.name}`}
+                        title={gymHabit ? 'Log gym sets, reps & weight' : 'Open deep tracking & workout logging'}
+                        aria-label={`Open ${gymHabit ? 'gym' : 'deep'} logging for ${habit.name}`}
                         onClick={(e) => {
                           e.stopPropagation();
                           setActivityModal({ habit });
                         }}
-                        className="p-2 sm:p-1.5 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-indigo-500 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition-colors touch-button"
+                        className={`p-2 sm:p-1.5 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg transition-colors touch-button ${
+                          gymHabit
+                            ? 'text-orange-500 hover:bg-orange-50 dark:hover:bg-orange-950/40'
+                            : 'text-indigo-500 hover:bg-indigo-50 dark:hover:bg-indigo-950/40'
+                        }`}
                       >
-                        <Zap size={14} className="fill-indigo-500/20" />
+                        {gymHabit ? <Dumbbell size={14} /> : <Zap size={14} className="fill-indigo-500/20" />}
                       </button>
                     )}
 
@@ -326,7 +362,7 @@ export default function UnifiedHabitList({
                       </span>
                     )}
 
-                    {(habit.type === 'multi-step' || (isCompleted && activityNote)) && (
+                    {(habit.type === 'multi-step' || workoutData || (isCompleted && activityNote)) && (
                       <button
                         type="button"
                         aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${habit.name}`}
@@ -377,6 +413,40 @@ export default function UnifiedHabitList({
                             </button>
                           );
                         })}
+
+                        {workoutData && workoutData.exercises?.length > 0 && (
+                          <div className="p-3 bg-white dark:bg-zinc-900 border border-orange-200/70 dark:border-orange-500/20 rounded-xl shadow-xs space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-[10px] font-black uppercase tracking-widest text-orange-600 dark:text-orange-400 flex items-center gap-1">
+                                <Dumbbell size={11} /> Logged Gym Session
+                              </p>
+                              <span className="text-[10px] font-bold text-slate-500 dark:text-zinc-400 tabular-nums">
+                                {workoutData.totalDuration || 45} min • {workoutData.intensity} intensity
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                              {workoutData.exercises.map((ex, exIdx) => (
+                                <div key={`${ex.name}-${exIdx}`} className="rounded-lg bg-slate-50 dark:bg-zinc-800/60 p-2 space-y-1">
+                                  <p className="text-[11px] font-bold text-slate-800 dark:text-zinc-100 truncate">{ex.name}</p>
+                                  <div className="flex flex-wrap gap-1">
+                                    {ex.sets.map((s, si) => (
+                                      <span
+                                        key={si}
+                                        className={`px-1.5 py-0.5 rounded text-[10px] font-bold tabular-nums ${
+                                          s.completed
+                                            ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
+                                            : 'bg-slate-200/70 text-slate-500 dark:bg-zinc-700 dark:text-zinc-400'
+                                        }`}
+                                      >
+                                        {s.weight ?? 0}×{s.reps ?? 0}
+                                      </span>
+                                    ))}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
 
                         {isCompleted && activityNote && habit.type === 'single-step' && (
                           <div className="p-3 bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700 rounded-xl shadow-sm">

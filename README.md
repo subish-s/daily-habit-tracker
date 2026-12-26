@@ -278,7 +278,7 @@ npm run dev          # Start development server
 npm run build        # Build for production
 npm start            # Start production server
 npm run bootstrap-admin   # Create admin account in MongoDB (first boot)
-npm run seed         # Seed database with themes
+npm run bootstrap-admin  # Create the first admin account (or visit /admin/setup)
 ```
 
 ## 🔧 Development Tools
