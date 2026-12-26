@@ -26,10 +26,10 @@ export function AdminNavbar() {
   }
 
   return (
-    <header className="sticky top-0 z-30 flex min-h-16 items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md px-4 pl-[4.5rem] sm:px-6 sm:pl-20 lg:px-8 transition-colors">
-      <div className="min-w-0">
-        <p className="text-[11px] font-bold uppercase tracking-[.14em] text-indigo-600 dark:text-indigo-400">Daily Habit Flow Admin</p>
-        <p className="truncate text-base font-extrabold text-slate-950 dark:text-white sm:text-lg">{title}</p>
+    <header className="sticky top-0 z-30 flex min-h-16 items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md px-4 pl-[4.25rem] sm:px-6 sm:pl-[4.5rem] lg:px-8 transition-colors">
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[10px] sm:text-[11px] font-bold uppercase tracking-[.14em] text-indigo-600 dark:text-indigo-400">Daily Habit Flow Admin</p>
+        <p className="truncate text-sm sm:text-base font-extrabold text-slate-950 dark:text-white lg:text-lg">{title}</p>
       </div>
       <div className="flex shrink-0 items-center gap-2.5">
         <span className="hidden items-center gap-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200/60 dark:border-indigo-900/40 px-3 py-1.5 text-xs font-bold text-indigo-700 dark:text-indigo-300 sm:inline-flex">

@@ -53,11 +53,17 @@ export default function SettingsPage() {
   const [age, setAge] = useState<number | ''>('');
   const [height, setHeight] = useState<number | ''>('');
   const [weight, setWeight] = useState<number | ''>('');
+  const [initialWeight, setInitialWeight] = useState<number | ''>('');
   const [lastWeightUpdate, setLastWeightUpdate] = useState<string | null>(null);
   const [gender, setGender] = useState<'male' | 'female' | 'other' | ''>('');
   const [activityLevel, setActivityLevel] = useState<'sedentary' | 'light' | 'moderate' | 'very' | 'extra' | ''>('');
   const [healthGoal, setHealthGoal] = useState<'loss' | 'maintain' | 'gain' | ''>('');
   const [savingHealth, setSavingHealth] = useState(false);
+  const [timezoneOptions, setTimezoneOptions] = useState<string[]>([
+    'UTC', 'America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles',
+    'Europe/London', 'Europe/Berlin', 'Europe/Paris', 'Asia/Kolkata', 'Asia/Dubai',
+    'Asia/Singapore', 'Asia/Tokyo', 'Australia/Sydney',
+  ]);
 
   // Reminder State
   const [enabled, setEnabled] = useState(false);
@@ -93,6 +99,9 @@ export default function SettingsPage() {
       }
 
       setPermission('Notification' in window ? Notification.permission : 'unsupported');
+      if (typeof Intl.supportedValuesOf === 'function') {
+        setTimezoneOptions(Intl.supportedValuesOf('timeZone'));
+      }
     } catch { /* retain defaults */ }
 
     // Fetch user profile from API
@@ -105,7 +114,7 @@ export default function SettingsPage() {
         if (data) {
           if (data.username) setUsername(data.username);
           if (data.email) setEmail(data.email);
-          const detectedZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
+          const detectedZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
           if (data.timeZone && data.timeZone !== 'UTC') {
             setTimeZone(data.timeZone);
           } else {
@@ -115,7 +124,10 @@ export default function SettingsPage() {
 
           if (data.age !== undefined && data.age !== null) setAge(data.age);
           if (data.height !== undefined && data.height !== null) setHeight(data.height);
-          if (data.weight !== undefined && data.weight !== null) setWeight(data.weight);
+          if (data.weight !== undefined && data.weight !== null) {
+            setWeight(data.weight);
+            setInitialWeight(data.weight);
+          }
           if (data.lastWeightUpdate) setLastWeightUpdate(data.lastWeightUpdate);
           if (data.gender) setGender(data.gender);
           if (data.activityLevel) setActivityLevel(data.activityLevel);
@@ -155,6 +167,10 @@ export default function SettingsPage() {
         throw new Error(errorData.error || 'Failed to update profile');
       }
 
+      try {
+        localStorage.setItem('user-timezone', timeZone.trim());
+      } catch { /* non-fatal */ }
+
       toast.success('Account profile updated successfully! 🎉');
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not save profile');
@@ -172,7 +188,7 @@ export default function SettingsPage() {
       const payload: Record<string, any> = {};
       if (age !== '') payload.age = Number(age);
       if (height !== '') payload.height = Number(height);
-      if (weight !== '') payload.weight = Number(weight);
+      if (weight !== '' && weight !== initialWeight) payload.weight = Number(weight);
       if (gender !== '') payload.gender = gender;
       if (activityLevel !== '') payload.activityLevel = activityLevel;
       if (healthGoal !== '') payload.healthGoal = healthGoal;
@@ -192,6 +208,7 @@ export default function SettingsPage() {
       if (resData.profile?.lastWeightUpdate) {
         setLastWeightUpdate(resData.profile.lastWeightUpdate);
       }
+      if (weight !== '') setInitialWeight(weight);
 
       toast.success('Wellness metrics saved successfully! ✨');
     } catch (error) {
@@ -222,7 +239,7 @@ export default function SettingsPage() {
         normalizedTime = '09:00';
       }
 
-      const activeZone = timeZone.trim() || Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
+      const activeZone = timeZone.trim() || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
       const response = await fetch('/api/user/profile', {
         method: 'PUT',
@@ -276,7 +293,7 @@ export default function SettingsPage() {
     <div className="w-full max-w-5xl mx-auto space-y-8 pb-16">
       {/* Executive Header */}
       <div className="space-y-1">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="text-[11px] font-black uppercase tracking-widest text-indigo-600 dark:text-indigo-400">
             Account & System
           </span>
@@ -308,16 +325,20 @@ export default function SettingsPage() {
               <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-indigo-600 to-purple-600 text-white font-black text-2xl flex items-center justify-center shadow-lg shadow-indigo-500/20 shrink-0">
                 {userInitial}
               </div>
-              <div className="space-y-0.5">
-                <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <h2 className="text-lg font-bold text-slate-900 dark:text-white truncate">
                   {username || 'Habit Practitioner'}
                 </h2>
-                <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                  <Mail size={13} />
-                  <span>{email || 'No email associated'}</span>
-                  <span>•</span>
-                  <Calendar size={13} />
-                  <span>Member since {memberSinceFormatted}</span>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+                  <span className="inline-flex items-center gap-1.5 min-w-0 break-all">
+                    <Mail size={13} className="shrink-0" />
+                    <span>{email || 'No email associated'}</span>
+                  </span>
+                  <span className="hidden sm:inline">•</span>
+                  <span className="inline-flex items-center gap-1.5 shrink-0">
+                    <Calendar size={13} className="shrink-0" />
+                    <span>Member since {memberSinceFormatted}</span>
+                  </span>
                 </div>
               </div>
             </div>
@@ -326,7 +347,7 @@ export default function SettingsPage() {
               type="button"
               onClick={saveProfile}
               disabled={savingProfile}
-              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold shadow-md shadow-indigo-500/20 active:scale-95 transition-all self-start sm:self-auto disabled:opacity-60"
+              className="inline-flex min-h-11 w-full sm:w-auto items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold shadow-md shadow-indigo-500/20 active:scale-95 transition-all disabled:opacity-60"
             >
               <Save size={15} />
               <span>{savingProfile ? 'Saving...' : 'Save Profile'}</span>
@@ -376,11 +397,17 @@ export default function SettingsPage() {
                 <Globe size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
                   type="text"
+                  list="iana-timezones"
                   value={timeZone}
                   onChange={(e) => setTimeZone(e.target.value)}
                   placeholder="e.g., UTC, America/New_York, Asia/Kolkata"
-                  className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-50 dark:bg-zinc-800/50 border border-slate-200 dark:border-zinc-700 text-sm font-medium text-slate-900 dark:text-white placeholder-slate-400 outline-none focus:border-indigo-500"
+                  className="w-full min-h-11 pl-10 pr-4 py-2.5 rounded-xl bg-slate-50 dark:bg-zinc-800/50 border border-slate-200 dark:border-zinc-700 text-sm font-medium text-slate-900 dark:text-white placeholder-slate-400 outline-none focus:border-indigo-500"
                 />
+                <datalist id="iana-timezones">
+                  {timezoneOptions.map((tz) => (
+                    <option key={tz} value={tz} />
+                  ))}
+                </datalist>
               </div>
               <p className="text-[11px] text-slate-400">Used for calculating daily calendar reset and scheduled notifications.</p>
             </div>
@@ -410,7 +437,7 @@ export default function SettingsPage() {
               type="button"
               onClick={saveHealthProfile}
               disabled={savingHealth}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-slate-100 dark:bg-zinc-800 hover:bg-slate-200 dark:hover:bg-zinc-700 text-slate-700 dark:text-slate-200 text-xs font-bold border border-slate-200 dark:border-zinc-700 active:scale-95 transition-all self-start sm:self-auto disabled:opacity-60"
+              className="inline-flex min-h-11 w-full sm:w-auto items-center justify-center gap-2 px-4 py-2 rounded-xl bg-slate-100 dark:bg-zinc-800 hover:bg-slate-200 dark:hover:bg-zinc-700 text-slate-700 dark:text-slate-200 text-xs font-bold border border-slate-200 dark:border-zinc-700 active:scale-95 transition-all disabled:opacity-60"
             >
               <Scale size={14} />
               <span>{savingHealth ? 'Updating...' : 'Update Metrics'}</span>
@@ -503,6 +530,7 @@ export default function SettingsPage() {
                 <option value="light" className="dark:bg-zinc-900">Light</option>
                 <option value="moderate" className="dark:bg-zinc-900">Moderate</option>
                 <option value="very" className="dark:bg-zinc-900">Very Active</option>
+                <option value="extra" className="dark:bg-zinc-900">Extra Active</option>
               </select>
             </div>
 
@@ -567,12 +595,12 @@ export default function SettingsPage() {
           </div>
 
           {/* Notification Sound Setting (Device Default) */}
-          <div className="flex items-center justify-between p-4 rounded-2xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60">
-            <div className="flex items-center gap-3">
-              <div className="p-2 rounded-xl bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
+          <div className="flex items-center justify-between gap-3 p-4 rounded-2xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="p-2 rounded-xl bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 shrink-0">
                 {soundEnabled ? <Volume2 size={18} /> : <VolumeX size={18} />}
               </div>
-              <div>
+              <div className="min-w-0">
                 <p className="text-sm font-bold text-slate-900 dark:text-slate-100">Notification Sound</p>
                 <p className="text-xs text-slate-500">Play standard device default alert tone when check-in arrives</p>
               </div>
@@ -581,18 +609,25 @@ export default function SettingsPage() {
               type="button"
               role="switch"
               aria-checked={soundEnabled}
+              aria-label="Toggle notification sound"
               onClick={() => {
                 const next = !soundEnabled;
                 setSoundEnabled(next);
                 setReminderSaved(false);
               }}
-              className={`relative w-12 h-6 rounded-full transition-colors ${
-                soundEnabled ? 'bg-indigo-600' : 'bg-slate-300 dark:bg-slate-700'
-              }`}
+              className="relative flex min-h-11 min-w-12 shrink-0 items-center justify-center rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
             >
-              <div className={`absolute top-1 w-4 h-4 bg-white rounded-full shadow-md transition-all ${
-                soundEnabled ? 'left-7' : 'left-1'
-              }`} />
+              <span
+                className={`relative block w-12 h-6 rounded-full transition-colors ${
+                  soundEnabled ? 'bg-indigo-600' : 'bg-slate-300 dark:bg-slate-700'
+                }`}
+              >
+                <span
+                  className={`absolute top-1 w-4 h-4 bg-white rounded-full shadow-md transition-all ${
+                    soundEnabled ? 'left-7' : 'left-1'
+                  }`}
+                />
+              </span>
             </button>
           </div>
 
@@ -693,7 +728,7 @@ export default function SettingsPage() {
 
             <Link
               href="/presets"
-              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white text-xs sm:text-sm font-bold shadow-md shadow-indigo-500/20 active:scale-95 transition-all self-start sm:self-auto"
+              className="inline-flex min-h-11 w-full sm:w-auto items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white text-xs sm:text-sm font-bold shadow-md shadow-indigo-500/20 active:scale-95 transition-all"
             >
               <span>Explore All Protocols</span>
               <ArrowRight size={14} />

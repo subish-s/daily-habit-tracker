@@ -80,12 +80,12 @@ export default function Navbar() {
         : 'bg-white dark:bg-gray-900 border-b border-transparent'
     }`}>
       <div className="premium-container">
-        <div className="flex justify-between items-center relative">
+        <div className="flex justify-between items-center gap-2">
           {/* Brand & Mobile Toggle - Left */}
-          <div className="flex items-center gap-0.5 sm:gap-2">
+          <div className="flex items-center gap-0.5 sm:gap-2 shrink-0">
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="lg:hidden p-1.5 w-9 h-9 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-50/50 dark:hover:bg-slate-800/50 transition-all active:scale-95"
+              className="lg:hidden p-1.5 w-10 h-10 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-50/50 dark:hover:bg-slate-800/50 transition-all active:scale-95"
               aria-label="Toggle menu"
             >
               {mobileMenuOpen ? <X size={22} strokeWidth={2.5} /> : <Menu size={22} strokeWidth={2.5} />}
@@ -93,8 +93,8 @@ export default function Navbar() {
             <BrandMark />
           </div>
 
-          {/* Desktop Nav - Absolute Centered */}
-          <div className="hidden lg:flex absolute left-1/2 -translate-x-1/2 items-center p-1 bg-gray-50/50 dark:bg-gray-800/50 rounded-xl border border-gray-100 dark:border-gray-800">
+          {/* Desktop Nav - Flex Centered (prevents overlap at 1024px) */}
+          <div className="hidden lg:flex items-center p-1 bg-gray-50/50 dark:bg-gray-800/50 rounded-xl border border-gray-100 dark:border-gray-800 min-w-0">
             {navLinks.map((link) => {
               const Icon = link.icon;
               const isActive = pathname === link.href || (link.href !== '/dashboard' && pathname.startsWith(`${link.href}/`));
@@ -103,7 +103,7 @@ export default function Navbar() {
                   key={link.href}
                   href={link.href}
                   aria-current={isActive ? 'page' : undefined}
-                  className={`flex items-center gap-2 px-4 py-1.5 rounded-lg text-[13px] font-bold transition-all duration-200 ${
+                  className={`flex items-center gap-1.5 xl:gap-2 px-2.5 xl:px-4 py-1.5 rounded-lg text-[12px] xl:text-[13px] font-bold transition-all duration-200 whitespace-nowrap ${
                     isActive
                       ? 'text-indigo-600 dark:text-indigo-400 bg-white dark:bg-gray-900 shadow-sm ring-1 ring-gray-200/50 dark:ring-gray-700/50'
                       : 'text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'
@@ -117,7 +117,7 @@ export default function Navbar() {
           </div>
 
           {/* Actions - Right */}
-          <div className="flex items-center gap-1.5 sm:gap-4">
+          <div className="flex items-center gap-1 sm:gap-2.5 shrink-0">
             {/* Advanced Mode Toggle */}
             <button
               onClick={toggleAdvancedMode}
@@ -141,7 +141,8 @@ export default function Navbar() {
               
               <Link
                 href="/dashboard/settings"
-                className="hidden sm:flex items-center justify-center w-9 h-9 rounded-xl text-gray-400 hover:text-gray-900 dark:hover:text-white transition-all hover:bg-gray-50 dark:hover:bg-gray-800"
+                aria-label="Open settings"
+                className="hidden sm:flex lg:hidden items-center justify-center w-9 h-9 rounded-xl text-gray-400 hover:text-gray-900 dark:hover:text-white transition-all hover:bg-gray-50 dark:hover:bg-gray-800"
               >
                 <Settings size={18} />
               </Link>
