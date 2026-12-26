@@ -78,8 +78,8 @@ export async function triggerNotification(options: TriggerReminderOptions): Prom
         await registration.showNotification(title, {
           body,
           tag,
-          icon: '/icon.svg',
-          badge: '/icon.svg',
+          icon: '/icon.png',
+          badge: '/icon.png',
           silent: !playSound,
         });
         return true;
@@ -94,7 +94,7 @@ export async function triggerNotification(options: TriggerReminderOptions): Prom
     const notification = new Notification(title, {
       body,
       tag,
-      icon: '/icon.svg',
+      icon: '/icon.png',
       silent: !playSound,
     });
 
