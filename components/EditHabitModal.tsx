@@ -198,7 +198,7 @@ export default function EditHabitModal({ habit, isOpen, onClose, onSuccess }: Ed
           initial={{ opacity: 0, scale: 0.95, y: 20 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 20 }}
-          className="relative w-full max-w-2xl bg-white dark:bg-zinc-900 rounded-3xl shadow-2xl border border-zinc-200/50 dark:border-zinc-800/50 flex flex-col max-h-full overflow-hidden"
+          className="relative w-full max-w-2xl bg-white dark:bg-zinc-900 rounded-3xl shadow-2xl border border-zinc-200/50 dark:border-zinc-800/50 flex flex-col max-h-[90dvh] overflow-hidden"
         >
           {/* Header */}
           <div className="p-4 sm:p-6 border-b border-zinc-100 dark:border-zinc-800/50 flex items-center justify-between flex-shrink-0 bg-white dark:bg-zinc-900 z-10 sticky top-0">
@@ -211,13 +211,18 @@ export default function EditHabitModal({ habit, isOpen, onClose, onSuccess }: Ed
                 <p className="text-[10px] sm:text-xs font-medium text-zinc-500">Modify your ritual settings</p>
               </div>
             </div>
-            <button onClick={onClose} className="p-2 text-zinc-400 hover:text-zinc-600 hover:bg-zinc-100 dark:hover:text-zinc-300 dark:hover:bg-zinc-800 rounded-full transition-colors">
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close edit habit modal"
+              className="min-h-11 min-w-11 shrink-0 flex items-center justify-center text-zinc-400 hover:text-zinc-600 hover:bg-zinc-100 dark:hover:text-zinc-300 dark:hover:bg-zinc-800 rounded-full transition-colors"
+            >
               <X size={18} />
             </button>
           </div>
 
           {/* Form Content */}
-          <div className="p-4 sm:p-6 overflow-y-auto" style={{ maxHeight: 'calc(85vh - 85px)' }}>
+          <div className="p-4 sm:p-6 min-h-0 flex-1 overflow-y-auto pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
             <form id="edit-habit-form" onSubmit={handleSubmit} className="space-y-5 sm:space-y-6">
               {/* Name */}
               <div className="space-y-1.5 sm:space-y-2">

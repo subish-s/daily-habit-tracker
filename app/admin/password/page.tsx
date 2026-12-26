@@ -206,8 +206,9 @@ export default function AdminPasswordPage() {
                   />
                   <button
                     type="button"
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
                     onClick={() => setShowPassword((v) => !v)}
-                    className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                    className="absolute right-1 top-1/2 -translate-y-1/2 flex min-h-11 min-w-11 items-center justify-center rounded-lg text-gray-400 hover:text-gray-600"
                     tabIndex={-1}
                   >
                     {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
@@ -238,8 +239,9 @@ export default function AdminPasswordPage() {
                   />
                   <button
                     type="button"
+                    aria-label={showConfirm ? 'Hide password' : 'Show password'}
                     onClick={() => setShowConfirm((v) => !v)}
-                    className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                    className="absolute right-1 top-1/2 -translate-y-1/2 flex min-h-11 min-w-11 items-center justify-center rounded-lg text-gray-400 hover:text-gray-600"
                     tabIndex={-1}
                   >
                     {showConfirm ? <EyeOff size={18} /> : <Eye size={18} />}
