@@ -5,7 +5,21 @@ on:
     branches: [ main ]
 
 jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
+      - run: npm audit --audit-level=high
+      - run: npm run typecheck
+      - run: npm run build
+
   deploy:
+    needs: verify
     runs-on: ubuntu-latest
     steps:
       - name: Deploy to server
@@ -15,10 +29,13 @@ jobs:
           username: ${{ secrets.USERNAME }}
           key: ${{ secrets.SSH_KEY }}
           script: |
+            set -euo pipefail
             cd daily_habit_tracker
-            git pull origin main
-            npm install
+            git pull --ff-only origin main
+            npm ci
+            npm run typecheck
             npm run build
-            pm2 restart habit-tracker
-            echo "Deployment completed successfully!"
-
+            pm2 reload habit-tracker || pm2 restart habit-tracker
+            sleep 3
+            curl -fsS http://127.0.0.1:${PORT:-3000}/api/health
+            echo "Deployment completed and health check passed!"

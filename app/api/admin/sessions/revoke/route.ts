@@ -61,7 +61,12 @@ export async function POST(request: NextRequest) {
     }
 
     if (sessionId) {
-      const revoked = await revokeAdminSession(sessionId, 'Revoked by admin from session panel');
+      // Scope revocation to the authenticated admin to prevent cross-admin IDOR
+      const revoked = await revokeAdminSession(
+        sessionId,
+        'Revoked by admin from session panel',
+        auth.role === 'super_admin' ? undefined : auth.adminId
+      );
 
       void writeAuditLogFromRequest(request, {
         adminId: auth.adminId,
@@ -72,6 +77,10 @@ export async function POST(request: NextRequest) {
         metadata: { sessionId },
         success: revoked,
       });
+
+      if (!revoked) {
+        return apiError('Session not found or already revoked.', 'NOT_FOUND', 404);
+      }
 
       return NextResponse.json({
         success: true,

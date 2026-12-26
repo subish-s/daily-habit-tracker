@@ -8,7 +8,7 @@ import { requireAdmin, requireAdminWithRole, requireCsrfCheck } from '@/lib/admi
 import { verifyAdminPassword } from '@/lib/admin-auth';
 import { writeAuditLogFromRequest } from '@/lib/audit-log';
 import { AUDIT_ACTIONS, AUDIT_CATEGORY } from '@/lib/audit-log-constants';
-import { resolveUserPhone } from '@/lib/pii';
+import { maskEmail, maskUsername, resolveUserPhone } from '@/lib/pii';
 import { maskPhoneNumber } from '@/lib/security';
 import mongoose from 'mongoose';
 
@@ -21,6 +21,9 @@ export async function GET(
     requireAdmin(request);
 
     const { id: userId } = await params;
+    if (!mongoose.isValidObjectId(userId)) {
+      return NextResponse.json({ error: 'Invalid user ID' }, { status: 400 });
+    }
     const userIdObj = new mongoose.Types.ObjectId(userId);
 
     // Get user details
@@ -83,21 +86,28 @@ export async function GET(
     const completedLogs = await DailyLog.countDocuments({ userId: userIdObj, completed: true });
     const completionRate = totalLogs > 0 ? (completedLogs / totalLogs) * 100 : 0;
 
-    // Get streaks
+    // Get streaks in a single batched query (replaces per-habit N+1 query loop)
     const habitStreaks: Record<string, { current: number; longest: number }> = {};
+    const allStreakLogs = await DailyLog.find({ userId: userIdObj })
+      .select('habitId date completed')
+      .sort({ habitId: 1, date: -1 })
+      .lean() as unknown as Array<{ habitId: mongoose.Types.ObjectId; date: string; completed: boolean }>;
 
+    const logsByHabit = new Map<string, Array<{ date: string; completed: boolean }>>();
+    for (const row of allStreakLogs) {
+      const hid = row.habitId.toString();
+      if (!logsByHabit.has(hid)) logsByHabit.set(hid, []);
+      logsByHabit.get(hid)!.push({ date: row.date, completed: row.completed });
+    }
+
+    const today = new Date().toISOString().split('T')[0];
     for (const habit of typedHabits) {
-      const habitLogs = await DailyLog.find({ userId: userIdObj, habitId: habit._id })
-        .sort({ date: -1 })
-        .lean();
-
-      type StreakLogLean = { date: string; completed: boolean };
-      const typedHabitLogs = habitLogs as unknown as StreakLogLean[];
+      const hid = habit._id.toString();
+      const typedHabitLogs = logsByHabit.get(hid) || [];
 
       let currentStreak = 0;
       let longestStreak = 0;
       let tempStreak = 0;
-      const today = new Date().toISOString().split('T')[0];
 
       for (let i = 0; i < typedHabitLogs.length; i++) {
         const log = typedHabitLogs[i];
@@ -125,7 +135,7 @@ export async function GET(
       }
       longestStreak = Math.max(longestStreak, tempStreak);
 
-      habitStreaks[habit._id.toString()] = {
+      habitStreaks[hid] = {
         current: currentStreak,
         longest: longestStreak,
       };
@@ -154,8 +164,8 @@ export async function GET(
     return NextResponse.json({
       user: {
         id: typedUser._id.toString(),
-        email: typedUser.email,
-        username: typedUser.username || 'N/A',
+        email: maskEmail(typedUser.email),
+        username: typedUser.username ? maskUsername(typedUser.username) : 'N/A',
         createdAt: typedUser.createdAt,
         timeZone: typedUser.timeZone,
         isActive: typedUser.isActive !== false,
@@ -219,16 +229,24 @@ export async function PUT(
 ) {
   try {
     await connectDB();
-    requireAdmin(request);
+    const auth = requireAdminWithRole(request, ['super_admin', 'admin', 'manager']);
+    try {
+      requireCsrfCheck(request);
+    } catch (csrfErr: unknown) {
+      const msg = csrfErr instanceof Error ? csrfErr.message : 'CSRF validation failed';
+      return NextResponse.json({ error: msg }, { status: 403 });
+    }
 
     const { id: userId } = await params;
+    if (!mongoose.isValidObjectId(userId)) {
+      return NextResponse.json({ error: 'Invalid user ID' }, { status: 400 });
+    }
     const userIdObj = new mongoose.Types.ObjectId(userId);
     const body = await request.json();
-    const { preferredTheme, whatsappAction, scheduleSettings, action, confirmation, adminPassword } = body;
+    const { preferredTheme, whatsappAction, scheduleSettings, action, confirmation } = body;
 
     // Handle unlocking rate-limited lockout
     if (action === 'unlock' || action === 'clear_lockout') {
-      const auth = requireAdminWithRole(request, ['super_admin', 'admin', 'manager']);
       const targetUser = await User.findById(userIdObj);
       if (!targetUser) return NextResponse.json({ error: 'User not found' }, { status: 404 });
 
@@ -236,20 +254,21 @@ export async function PUT(
       targetUser.loginAttempts = 0;
       await targetUser.save();
 
+      const masked = maskEmail(targetUser.email);
       void writeAuditLogFromRequest(request, {
         adminId: auth.adminId,
         targetResourceId: targetUser._id.toString(),
         userId: targetUser._id,
         action: 'user_unlock',
         category: AUDIT_CATEGORY.USER_MANAGEMENT,
-        details: `User ${targetUser.email} rate limit lockout was manually cleared by admin.`,
-        metadata: { targetEmail: targetUser.email },
+        details: `User ${masked} rate limit lockout was manually cleared by admin.`,
+        metadata: { targetEmail: masked },
         success: true,
       });
 
       return NextResponse.json({
         success: true,
-        message: `Rate-limit lockout cleared for ${targetUser.email}. User can log in immediately.`,
+        message: `Rate-limit lockout cleared for ${masked}. User can log in immediately.`,
         isRateLimited: false,
         lockUntil: null,
       });
@@ -257,16 +276,16 @@ export async function PUT(
 
     // Handle account suspension / activation
     if (action === 'suspend' || action === 'unsuspend' || typeof body.isActive === 'boolean') {
-      const auth = requireAdminWithRole(request, ['super_admin', 'admin', 'manager']);
       const targetUser = await User.findById(userIdObj);
       if (!targetUser) return NextResponse.json({ error: 'User not found' }, { status: 404 });
 
+      const masked = maskEmail(targetUser.email);
       const newStatus = action === 'suspend' ? false : action === 'unsuspend' ? true : body.isActive;
 
-      // Destructive safeguard: If suspending an account, require secondary confirmation
-      if (newStatus === false && confirmation !== targetUser.email && confirmation !== 'SUSPEND') {
+      // Destructive safeguard: If suspending an account, require explicit confirmation
+      if (newStatus === false && confirmation !== 'SUSPEND' && confirmation !== targetUser.email && confirmation !== masked) {
         return NextResponse.json(
-          { error: `Secondary confirmation required. Type the user's email (${targetUser.email}) to suspend this account.` },
+          { error: 'Secondary confirmation required. Type "SUSPEND" to suspend this account.' },
           { status: 400 }
         );
       }
@@ -284,8 +303,8 @@ export async function PUT(
         userId: targetUser._id,
         action: newStatus ? AUDIT_ACTIONS.USER_UNSUSPEND : AUDIT_ACTIONS.USER_SUSPEND,
         category: AUDIT_CATEGORY.USER_MANAGEMENT,
-        details: `User ${targetUser.email} was ${newStatus ? 'unsuspended/activated' : 'suspended/deactivated'}.`,
-        metadata: { targetEmail: targetUser.email, newStatus },
+        details: `User ${masked} was ${newStatus ? 'unsuspended/activated' : 'suspended/deactivated'}.`,
+        metadata: { targetEmail: masked, newStatus },
         success: true,
       });
 
@@ -332,7 +351,7 @@ export async function PUT(
       const user = await User.findByIdAndUpdate(
         userIdObj,
         updateFields,
-        { new: true }
+        { returnDocument: 'after' }
       );
 
       if (!user) {
@@ -359,7 +378,7 @@ export async function PUT(
             whatsappVerified: false,
             whatsappAutomation: false,
           },
-          { new: true }
+          { returnDocument: 'after' }
         );
 
         if (!user) {
@@ -377,7 +396,7 @@ export async function PUT(
         const user = await User.findByIdAndUpdate(
           userIdObj,
           { whatsappAutomation: enable },
-          { new: true }
+          { returnDocument: 'after' }
         );
 
         if (!user) {
@@ -399,7 +418,7 @@ export async function PUT(
             whatsappVerificationCode: '',
             whatsappAutomation: false,
           },
-          { new: true }
+          { returnDocument: 'after' }
         );
 
         if (!user) {
@@ -426,7 +445,7 @@ export async function PUT(
     const user = await User.findByIdAndUpdate(
       userIdObj,
       { preferredTheme },
-      { new: true }
+      { returnDocument: 'after' }
     );
 
     if (!user) {
@@ -438,16 +457,21 @@ export async function PUT(
       message: `Theme "${preferredTheme}" assigned to user`,
       user: {
         id: user._id.toString(),
-        email: user.email,
+        email: maskEmail(user.email),
         preferredTheme: user.preferredTheme,
       },
     });
-  } catch (error: any) {
-    if (error.message === 'Unauthorized') {
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Unknown error';
+    if (message === 'Unauthorized') {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+    if (message.startsWith('Forbidden')) {
+      return NextResponse.json({ error: message }, { status: 403 });
+    }
+    console.error('Admin update user error:', error);
     return NextResponse.json(
-      { error: error.message || 'Failed to update user' },
+      { error: 'Failed to update user' },
       { status: 500 }
     );
   }
@@ -468,6 +492,9 @@ export async function DELETE(
     }
 
     const { id: userId } = await params;
+    if (!mongoose.isValidObjectId(userId)) {
+      return NextResponse.json({ error: 'Invalid user ID' }, { status: 400 });
+    }
     const userIdObj = new mongoose.Types.ObjectId(userId);
 
     const targetUser = await User.findById(userIdObj);
@@ -484,11 +511,12 @@ export async function DELETE(
 
     const confirmation = body.confirmation || request.headers.get('x-confirmation');
     const adminPassword = body.adminPassword;
+    const maskedEmail = maskEmail(targetUser.email);
 
-    // Destructive Action Safeguard: Must match user email OR verify admin password
+    // Destructive Action Safeguard: Must confirm with 'DELETE' / masked or exact email OR verify admin password
     let verifiedSafeguard = false;
 
-    if (confirmation === targetUser.email || confirmation === 'PERMANENTLY_DELETE') {
+    if (confirmation === 'DELETE' || confirmation === targetUser.email || confirmation === maskedEmail) {
       verifiedSafeguard = true;
     } else if (adminPassword) {
       const adminDoc = await Admin.findById(auth.adminId);
@@ -500,7 +528,7 @@ export async function DELETE(
     if (!verifiedSafeguard) {
       return NextResponse.json(
         {
-          error: `Secondary confirmation required. Type the user's email (${targetUser.email}) or enter your admin password to execute permanent deletion.`,
+          error: 'Secondary confirmation required. Type "DELETE" or enter your admin password to execute permanent deletion.',
         },
         { status: 400 }
       );
@@ -519,14 +547,14 @@ export async function DELETE(
       userId: userIdObj,
       action: AUDIT_ACTIONS.USER_DELETE,
       category: AUDIT_CATEGORY.USER_MANAGEMENT,
-      details: `Permanently deleted user ${targetUser.email} and all associated habits and logs.`,
-      metadata: { deletedEmail: targetUser.email, deletedUserId: userId },
+      details: `Permanently deleted user ${maskedEmail} and all associated habits and logs.`,
+      metadata: { deletedEmail: maskedEmail, deletedUserId: userId },
       success: true,
     });
 
     return NextResponse.json({
       success: true,
-      message: `User ${targetUser.email} has been permanently deleted.`,
+      message: `User ${maskedEmail} has been permanently deleted.`,
     });
   } catch (error: any) {
     const message = error instanceof Error ? error.message : 'Unknown error';

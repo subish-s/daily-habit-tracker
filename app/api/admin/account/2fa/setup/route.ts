@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import QRCode from 'qrcode';
 import connectDB from '@/lib/mongodb';
 import Admin from '@/lib/models/Admin';
-import { requireAdmin, adminRateLimiter } from '@/lib/admin-middleware';
+import { requireAdmin, adminRateLimiter, requireCsrfCheck } from '@/lib/admin-middleware';
 import { generate2FASecret } from '@/lib/admin-auth';
 import { apiError } from '@/lib/api-response';
 import { writeAuditLogFromRequest } from '@/lib/audit-log';
@@ -23,6 +23,12 @@ function generateBackupCodes(count = 8): string[] {
 export async function POST(request: NextRequest) {
   try {
     const auth = requireAdmin(request);
+    try {
+      requireCsrfCheck(request);
+    } catch (csrfErr: unknown) {
+      const msg = csrfErr instanceof Error ? csrfErr.message : 'CSRF validation failed';
+      return apiError(msg, 'CSRF_ERROR', 403);
+    }
     const rate = await adminRateLimiter.check(request, 10);
     if (!rate.success) return apiError('Too many attempts. Try again later.', 'RATE_LIMITED', 429);
 

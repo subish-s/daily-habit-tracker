@@ -7,18 +7,19 @@ import MessageLog from '@/lib/models/MessageLog';
 import { sendWhatsAppMessage, formatDashboardSummary, DashboardSummaryData } from '@/lib/whatsapp';
 import { getToday, getDaysAgo } from '@/lib/utils';
 import { resolveUserPhone } from '@/lib/pii';
+import { timingSafeEqualString } from '@/lib/security';
 
 // Manual API operation. Nothing invokes this route automatically.
 const CRON_SECRET = process.env.CRON_SECRET || '';
 
 export async function POST(request: NextRequest) {
     try {
-        // Verify the shared API secret.
+        // Verify the shared API secret in constant time.
         const authHeader = request.headers.get('authorization');
         const body = await request.json().catch(() => ({}));
-        const secret = authHeader?.replace('Bearer ', '') || body.secret;
+        const secret = String(authHeader?.replace(/^Bearer\s+/i, '') || body.secret || '');
 
-        if (!CRON_SECRET || secret !== CRON_SECRET) {
+        if (!CRON_SECRET || !timingSafeEqualString(secret, CRON_SECRET)) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 

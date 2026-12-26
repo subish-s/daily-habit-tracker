@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import crypto from 'crypto';
 import connectDB from '@/lib/mongodb';
 import Admin from '@/lib/models/Admin';
 import { requireAdmin, adminRateLimiter, requireCsrfCheck } from '@/lib/admin-middleware';
@@ -60,7 +61,10 @@ export async function POST(request: NextRequest) {
     admin.twoFactorEnabled = true;
     admin.twoFactorSecret = secret;
     if (backupCodes.length > 0) {
-      admin.twoFactorBackupCodes = backupCodes;
+      // Store SHA-256 hashes of backup codes instead of plaintext
+      admin.twoFactorBackupCodes = backupCodes.map((raw: string) =>
+        crypto.createHash('sha256').update(raw.toUpperCase()).digest('hex')
+      );
     }
     await admin.save();
 

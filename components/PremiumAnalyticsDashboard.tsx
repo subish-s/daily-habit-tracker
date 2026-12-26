@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import ExecutivePerformanceReport from './ExecutivePerformanceReport';
+import GymShowcaseSection from './GymShowcaseSection';
 import {
   ResponsiveContainer,
   AreaChart,
@@ -1440,6 +1441,12 @@ export function PremiumAnalyticsDashboard() {
         </section>
       </div>
 
+        {/* MODULE: GYM VOLUME, PRs & SESSIONS */}
+        <GymShowcaseSection
+          workoutStats={analyticsData?.workoutStats}
+          isDarkMode={isDarkMode}
+        />
+
         {/* MODULE: BODY WEIGHT & PHYSICAL PROGRESS (MONTHLY & DAILY) */}
         <section className="relative z-10 animate-entrance [animation-delay:300ms] rounded-3xl border border-slate-200/80 dark:border-slate-800/80 bg-white/95 dark:bg-slate-900/90 p-4 sm:p-6 lg:p-7 shadow-xs space-y-6 hover-lift">
           {/* Header & Controls */}
@@ -1579,7 +1586,7 @@ export function PremiumAnalyticsDashboard() {
               <div className="h-64 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <AreaChart
-                    data={weightViewCadence === 'daily' ? weightAnalysis.dailyChart : weightAnalysis.monthlyChart}
+                    data={(weightViewCadence === 'daily' ? weightAnalysis.dailyChart : weightAnalysis.monthlyChart) as Array<Record<string, unknown>>}
                     margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
                   >
                     <defs>

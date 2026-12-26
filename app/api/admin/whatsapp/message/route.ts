@@ -3,25 +3,25 @@ import User from '@/lib/models/User';
 import MessageLog from '@/lib/models/MessageLog';
 import AuditLog from '@/lib/models/AuditLog';
 import connectDB from '@/lib/mongodb';
-import { getAdminIdFromRequest } from '@/lib/admin-middleware';
+import mongoose from 'mongoose';
+import { requireAdminWithRole, requireCsrfCheck } from '@/lib/admin-middleware';
 import whatsappClientManager from '@/lib/whatsapp-web';
-import { resolveUserPhone } from '@/lib/pii';
+import { maskEmail, resolveUserPhone } from '@/lib/pii';
 
 export async function POST(request: NextRequest) {
   try {
     await connectDB();
 
-    const adminId = getAdminIdFromRequest(request);
-    if (!adminId) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const admin = requireAdminWithRole(request, ['super_admin', 'admin', 'manager']);
+    requireCsrfCheck(request);
+    const adminId = admin.adminId;
 
     const body = await request.json();
     const { userId, message } = body;
 
-    if (!userId || !message?.trim()) {
+    if (!userId || !mongoose.isValidObjectId(userId) || typeof message !== 'string' || !message.trim()) {
       return NextResponse.json(
-        { error: 'User ID and message are required' },
+        { error: 'Valid User ID and message are required' },
         { status: 400 }
       );
     }
@@ -65,7 +65,7 @@ export async function POST(request: NextRequest) {
         userId,
         action: 'individual_message_sent',
         category: 'whatsapp_message',
-        details: `Message sent to user ${user.email}`,
+        details: `Message sent to user ${maskEmail(user.email)}`,
         metadata: { messageLength: message.length },
         success: true,
       });
@@ -82,7 +82,7 @@ export async function POST(request: NextRequest) {
       userId,
       action: 'individual_message_failed',
       category: 'whatsapp_message',
-      details: `Failed to send message to user ${user.email}`,
+      details: `Failed to send message to user ${maskEmail(user.email)}`,
       errorMessage: result.error,
       success: false,
     });
@@ -91,7 +91,14 @@ export async function POST(request: NextRequest) {
       { error: result.error || 'Failed to send message' },
       { status: 500 }
     );
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : 'Unknown error';
+    if (msg === 'Unauthorized') {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    if (msg.startsWith('Forbidden') || msg.startsWith('CSRF')) {
+      return NextResponse.json({ error: msg }, { status: 403 });
+    }
     console.error('[Individual Message] Error:', error);
     return NextResponse.json(
       { error: 'Internal server error' },

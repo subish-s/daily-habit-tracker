@@ -3,6 +3,7 @@ import connectDB from '@/lib/mongodb';
 import Admin from '@/lib/models/Admin';
 import { requireAdmin, adminRateLimiter, createAdminTokenResponse, requireCsrfCheck } from '@/lib/admin-middleware';
 import { hashAdminPassword, verifyAdminPassword } from '@/lib/admin-auth';
+import { revokeAllOtherAdminSessions } from '@/lib/admin-session-service';
 import { adminPasswordChangeSchema } from '@/lib/validations/admin';
 import { apiError } from '@/lib/api-response';
 import { writeAuditLogFromRequest } from '@/lib/audit-log';
@@ -65,18 +66,29 @@ export async function POST(request: NextRequest) {
     admin.lockUntil = undefined;
     await admin.save();
 
+    // Invalidate all other active admin sessions after password change
+    const currentSessionToken =
+      request.cookies.get('admin_session_token')?.value || auth.sessionToken || '';
+    const revokedOthers = await revokeAllOtherAdminSessions(
+      admin._id.toString(),
+      currentSessionToken
+    );
+
     void writeAuditLogFromRequest(request, {
       adminId: admin._id.toString(),
       targetResourceId: admin._id.toString(),
       action: AUDIT_ACTIONS.PASSWORD_CHANGE,
       category: AUDIT_CATEGORY.SECURITY,
-      details: 'Administrator successfully changed password adhering to 14+ character policy.',
+      details: `Administrator changed password; revoked ${revokedOthers} other active session(s).`,
+      metadata: { revokedOthers },
       success: true,
     });
 
     return createAdminTokenResponse(admin._id.toString(), {
       email: admin.email,
       role: admin.role,
+      sessionId: auth.sessionId,
+      sessionToken: currentSessionToken || undefined,
       twoFactorVerified: Boolean(admin.twoFactorEnabled && admin.twoFactorSecret),
     });
   } catch (error: unknown) {

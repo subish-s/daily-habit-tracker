@@ -226,7 +226,13 @@ export async function POST(request: NextRequest) {
     if (habit.type === 'single-step' && stepIndex != null) {
       return NextResponse.json({ error: 'Single-step habits do not accept a step index' }, { status: 400 });
     }
-    if (habit.type !== 'single-step' && (!Number.isInteger(stepIndex) || stepIndex < 0 || stepIndex >= (habit.steps?.length || 0))) {
+    const isParentWorkoutSave =
+      stepIndex == null && (workoutData !== undefined || activityNote !== undefined || subActivities !== undefined);
+    if (
+      habit.type !== 'single-step' &&
+      !isParentWorkoutSave &&
+      (!Number.isInteger(stepIndex) || stepIndex < 0 || stepIndex >= (habit.steps?.length || 0))
+    ) {
       return NextResponse.json({ error: 'Invalid habit step' }, { status: 400 });
     }
     
@@ -276,9 +282,11 @@ export async function POST(request: NextRequest) {
 
     const currentDayLogs = await DailyLog.find({ userId: userIdObj, habitId: habitIdObj, date: today, completed: true })
       .select('stepIndex').lean();
+    const todayStepIndexes = new Set(currentDayLogs.map(log => log.stepIndex ?? null));
     isFullyCompleted = habit.type === 'single-step'
-      ? currentDayLogs.some(log => log.stepIndex == null)
-      : new Set(currentDayLogs.map(log => log.stepIndex)).size === (habit.steps?.length || 0);
+      ? todayStepIndexes.has(null)
+      : (habit.steps?.length || 0) > 0 &&
+        (habit.steps || []).every((_: unknown, index: number) => todayStepIndexes.has(index));
 
     const completedDayGroups = await DailyLog.aggregate<{ _id: string; stepIndexes: Array<number | null> }>([
       { $match: { userId: userIdObj, habitId: habitIdObj, completed: true, date: { $lte: today } } },
@@ -295,7 +303,7 @@ export async function POST(request: NextRequest) {
     updatedHabit = await Habit.findOneAndUpdate(
       { _id: habitIdObj, userId: userIdObj },
       { $set: { streak: streakState.streak, lastCompletedDate: streakState.latestCompletedDate } },
-      { new: true }
+      { returnDocument: 'after' }
     ).lean();
 
     // Check if ALL scheduled habits for today are done (for celebration)

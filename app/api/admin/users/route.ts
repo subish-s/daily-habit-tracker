@@ -3,12 +3,14 @@ import connectDB from '@/lib/mongodb';
 import User from '@/lib/models/User';
 import Habit from '@/lib/models/Habit';
 import DailyLog from '@/lib/models/DailyLog';
-import { requireAdmin } from '@/lib/admin-middleware';
+import { requireAdmin, requireCsrfCheck } from '@/lib/admin-middleware';
 import { writeAuditLogFromRequest } from '@/lib/audit-log';
 import { AUDIT_ACTIONS } from '@/lib/audit-log-constants';
-import { resolveUserPhone } from '@/lib/pii';
+import { escapeRegex, maskEmail, maskUsername, resolveUserPhone } from '@/lib/pii';
 import { maskPhoneNumber } from '@/lib/security';
 import mongoose from 'mongoose';
+
+const ALLOWED_SORT_FIELDS = new Set(['createdAt', 'lastLogin', 'isActive', 'loginAttempts']);
 
 export async function GET(request: NextRequest) {
   try {
@@ -16,33 +18,39 @@ export async function GET(request: NextRequest) {
     requireAdmin(request);
 
     const { searchParams } = new URL(request.url);
-    const page = parseInt(searchParams.get('page') || '1');
-    const limit = parseInt(searchParams.get('limit') || '20');
-    const search = searchParams.get('search') || '';
+    const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(searchParams.get('limit') || '20', 10) || 20));
+    const search = (searchParams.get('search') || '').trim().slice(0, 100);
     const status = searchParams.get('status') || 'all'; // all, active, inactive
-    const sortBy = searchParams.get('sortBy') || 'createdAt';
+    const rawSortBy = searchParams.get('sortBy') || 'createdAt';
+    const sortBy = ALLOWED_SORT_FIELDS.has(rawSortBy) ? rawSortBy : 'createdAt';
     const sortOrder = searchParams.get('sortOrder') || 'desc';
 
-    const query: any = {};
+    const conditions: Record<string, unknown>[] = [];
     
-    // Search filter
+    // Search filter (regex-escaped to prevent ReDoS / NoSQL injection)
     if (search) {
-      query.$or = [
-        { email: { $regex: search, $options: 'i' } },
-        { username: { $regex: search, $options: 'i' } },
-      ];
+      const safePattern = escapeRegex(search);
+      conditions.push({
+        $or: [
+          { email: { $regex: safePattern, $options: 'i' } },
+          { username: { $regex: safePattern, $options: 'i' } },
+        ],
+      });
     }
     
     // Status filter
     const now = new Date();
     if (status === 'active') {
-      query.isActive = { $ne: false };
-      query.$or = [{ lockUntil: null }, { lockUntil: { $lte: now } }];
+      conditions.push({ isActive: { $ne: false } });
+      conditions.push({ $or: [{ lockUntil: null }, { lockUntil: { $lte: now } }] });
     } else if (status === 'inactive' || status === 'suspended') {
-      query.isActive = false;
+      conditions.push({ isActive: false });
     } else if (status === 'rate_limited' || status === 'locked') {
-      query.lockUntil = { $gt: now };
+      conditions.push({ lockUntil: { $gt: now } });
     }
+
+    const query: Record<string, unknown> = conditions.length > 0 ? { $and: conditions } : {};
 
     const skip = (page - 1) * limit;
     const sortOptions: any = {};
@@ -88,54 +96,85 @@ export async function GET(request: NextRequest) {
     };
     const typedUsers = users as unknown as UserLean[];
 
-    const usersWithStats = await Promise.all(
-      typedUsers.map(async (user) => {
-        const userId = new mongoose.Types.ObjectId(user._id);
+    const userObjectIds = typedUsers.map((u) => new mongoose.Types.ObjectId(u._id));
 
-        const [habitCount, logCount, completedLogs] = await Promise.all([
-          Habit.countDocuments({ userId }),
-          DailyLog.countDocuments({ userId }),
-          DailyLog.countDocuments({ userId, completed: true }),
-        ]);
+    // Batched aggregations replace 4*N per-user queries with 2 constant queries
+    const [habitCountsAgg, logStatsAgg] = userObjectIds.length > 0
+      ? await Promise.all([
+          Habit.aggregate<{ _id: mongoose.Types.ObjectId; count: number }>([
+            { $match: { userId: { $in: userObjectIds } } },
+            { $group: { _id: '$userId', count: { $sum: 1 } } },
+          ]),
+          DailyLog.aggregate<{
+            _id: mongoose.Types.ObjectId;
+            logCount: number;
+            completedLogs: number;
+            lastActivity: string | null;
+          }>([
+            { $match: { userId: { $in: userObjectIds } } },
+            {
+              $group: {
+                _id: '$userId',
+                logCount: { $sum: 1 },
+                completedLogs: { $sum: { $cond: ['$completed', 1, 0] } },
+                lastActivity: { $max: '$date' },
+              },
+            },
+          ]),
+        ])
+      : [[], []];
 
-        const lastActivity = await DailyLog.findOne({ userId })
-          .sort({ date: -1 })
-          .select('date')
-          .lean() as unknown as { date?: string } | null;
+    const habitCountByUser = new Map<string, number>();
+    for (const row of habitCountsAgg) {
+      habitCountByUser.set(row._id.toString(), row.count);
+    }
+    const logStatsByUser = new Map<string, { logCount: number; completedLogs: number; lastActivity: string | null }>();
+    for (const row of logStatsAgg) {
+      logStatsByUser.set(row._id.toString(), {
+        logCount: row.logCount,
+        completedLogs: row.completedLogs,
+        lastActivity: row.lastActivity || null,
+      });
+    }
 
-        const phone = resolveUserPhone(user as any);
-        const isRateLimited = Boolean(user.lockUntil && new Date(user.lockUntil) > new Date());
-        const lockRemainingMinutes = isRateLimited && user.lockUntil
-          ? Math.ceil((new Date(user.lockUntil).getTime() - Date.now()) / 60000)
-          : 0;
+    const usersWithStats = typedUsers.map((user) => {
+      const uid = user._id.toString();
+      const habitCount = habitCountByUser.get(uid) || 0;
+      const logAgg = logStatsByUser.get(uid) || { logCount: 0, completedLogs: 0, lastActivity: null };
+      const { logCount, completedLogs, lastActivity } = logAgg;
 
-        return {
-          id: user._id.toString(),
-          email: user.email,
-          username: user.username || 'N/A',
-          createdAt: user.createdAt,
-          lastLogin: user.lastLogin,
-          isActive: user.isActive !== false,
-          isRateLimited,
-          lockRemainingMinutes,
-          lockUntil: user.lockUntil ? new Date(user.lockUntil).toISOString() : null,
-          loginAttempts: user.loginAttempts || 0,
-          timeZone: user.timeZone,
-          whatsappNumber: phone ? maskPhoneNumber(phone) : null,
-          whatsappAutomation: user.whatsappAutomation,
-          whatsappVerified: user.whatsappVerified,
-          pollSchedule: user.pollSchedule || { enabled: true, time: '08:00', frequency: 'daily', customDays: [] },
-          weeklyReportSchedule: user.weeklyReportSchedule || { enabled: true, day: 0, time: '09:00' },
-          stats: {
-            habitCount,
-            logCount,
-            completedLogs,
-            completionRate: logCount > 0 ? ((completedLogs / logCount) * 100).toFixed(1) : '0',
-            lastActivity: lastActivity?.date || null,
-          },
-        };
-      })
-    );
+      const phone = resolveUserPhone(user as any);
+      const isRateLimited = Boolean(user.lockUntil && new Date(user.lockUntil) > now);
+      const lockRemainingMinutes = isRateLimited && user.lockUntil
+        ? Math.ceil((new Date(user.lockUntil).getTime() - now.getTime()) / 60000)
+        : 0;
+
+      return {
+        id: uid,
+        email: maskEmail(user.email),
+        username: user.username ? maskUsername(user.username) : 'N/A',
+        createdAt: user.createdAt,
+        lastLogin: user.lastLogin,
+        isActive: user.isActive !== false,
+        isRateLimited,
+        lockRemainingMinutes,
+        lockUntil: user.lockUntil ? new Date(user.lockUntil).toISOString() : null,
+        loginAttempts: user.loginAttempts || 0,
+        timeZone: user.timeZone,
+        whatsappNumber: phone ? maskPhoneNumber(phone) : null,
+        whatsappAutomation: user.whatsappAutomation,
+        whatsappVerified: user.whatsappVerified,
+        pollSchedule: user.pollSchedule || { enabled: true, time: '08:00', frequency: 'daily', customDays: [] },
+        weeklyReportSchedule: user.weeklyReportSchedule || { enabled: true, day: 0, time: '09:00' },
+        stats: {
+          habitCount,
+          logCount,
+          completedLogs,
+          completionRate: logCount > 0 ? ((completedLogs / logCount) * 100).toFixed(1) : '0',
+          lastActivity,
+        },
+      };
+    });
 
     return NextResponse.json({
       users: usersWithStats,
@@ -152,12 +191,14 @@ export async function GET(request: NextRequest) {
         rateLimited: rateLimitedCount,
       },
     });
-  } catch (error: any) {
-    if (error.message === 'Unauthorized') {
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Unknown error';
+    if (message === 'Unauthorized') {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+    console.error('Admin fetch users error:', error);
     return NextResponse.json(
-      { error: error.message || 'Failed to fetch users' },
+      { error: 'Failed to fetch users' },
       { status: 500 }
     );
   }
@@ -167,6 +208,12 @@ export async function PATCH(request: NextRequest) {
   try {
     await connectDB();
     const admin = requireAdmin(request);
+    try {
+      requireCsrfCheck(request);
+    } catch (csrfErr: unknown) {
+      const msg = csrfErr instanceof Error ? csrfErr.message : 'CSRF validation failed';
+      return NextResponse.json({ error: msg }, { status: 403 });
+    }
 
     // Enforce RBAC: Viewers and Editors cannot mutate users
     if (!['super_admin', 'admin', 'manager'].includes(admin.role)) {
@@ -181,6 +228,9 @@ export async function PATCH(request: NextRequest) {
 
     if (!userIds || !Array.isArray(userIds) || userIds.length === 0) {
       return NextResponse.json({ error: 'User IDs required' }, { status: 400 });
+    }
+    if (userIds.length > 100 || !userIds.every((id: unknown) => typeof id === 'string' && mongoose.isValidObjectId(id))) {
+      return NextResponse.json({ error: 'Invalid user IDs' }, { status: 400 });
     }
 
     let updateData: any = {};
